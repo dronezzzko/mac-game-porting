@@ -1,0 +1,44 @@
+#!/bin/sh
+# Runs the gameport CLI on the Command Line Tools' python3, never on the /usr/bin/python3 shim (DESIGN.md 2.2).
+# GAMEPORT_PYTHON may name another Python 3.9+. With GAMEPORT_TEST=1, GAMEPORT_TEST_SYSROOT prefixes the
+# absolute tool paths (the stage-0 test seam).
+set -eu
+unset CDPATH
+
+sysroot=
+if [ "${GAMEPORT_TEST:-}" = 1 ]; then
+  sysroot=${GAMEPORT_TEST_SYSROOT:-}
+fi
+
+self=$0
+case $self in
+*/*) ;;
+*) self=./$self ;;
+esac
+while [ -L "$self" ]; do
+  link=$("$sysroot/usr/bin/readlink" "$self")
+  case $link in
+  /*) self=$link ;;
+  *) self=${self%/*}/$link ;;
+  esac
+done
+repo=$(cd -P "${self%/*}/.." && pwd -P)
+
+fail() {
+  printf 'gameport: %s.\n' "$1" >&2
+  printf 'gameport: run ./setup in %s; it installs the Command Line Tools from Apple.\n' "$repo" >&2
+  exit 42
+}
+
+if [ -n "${GAMEPORT_PYTHON:-}" ]; then
+  py=$GAMEPORT_PYTHON
+  label="GAMEPORT_PYTHON ($py)"
+else
+  dev=$("$sysroot/usr/bin/xcode-select" -p 2>/dev/null) || fail "the Command Line Tools are not installed"
+  py=$sysroot$dev/usr/bin/python3
+  label="the Command Line Tools python3 ($py)"
+fi
+[ -x "$py" ] || fail "$label was not found"
+"$py" -I -B -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' 2>/dev/null ||
+  fail "$label is not Python 3.9 or later"
+exec "$py" -I -B "$repo/src/gameport_main.py" "$@"
