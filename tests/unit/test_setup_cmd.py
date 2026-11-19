@@ -1,6 +1,6 @@
 """`gameport setup` (stage 1) through cli.main: every step journaled and idempotent, the no-image path (13),
-the self-test outcome (85), --dry-run and --check, --root's link, the lock, and setup followed by a passing
-doctor.
+the self-test outcome (85), --dry-run and --check, --repair of a damaged GPTK copy, --root's link, the
+lock, and setup followed by a passing doctor.
 
 The runtime archive and the GPTK image are the synthetic ones the runtime and GPTK tests build (test_runtime,
 test_gptk); GPHost emulates curl, tar, ditto, codesign, nm and the mounts on real folders, and FakeMac answers
@@ -345,6 +345,25 @@ class OutcomeTest(SetupCase):
         self.assertEqual(code, 0, env)
         self.assertEqual(self.toolchain, [True])
         self.assertFalse([a for a in self.commands() if a[0] == CURL], "--offline never downloads")
+
+
+class RepairTest(SetupCase):
+    def test_a_damaged_copy_with_no_image_names_a_spelling_setup_accepts(self) -> None:
+        """--repair finds the GPTK copy changed and no image to repair it from: COPY_VERIFY_FAILED (89). Its
+        next step puts --repair after `--`: ./setup refuses a stage-1 option before it (exit 2)."""
+        dmg = self.add_image()
+        self.assertEqual(self.setup("--accept-gptk-license")[0], 0)
+        dll = os.path.join(layout.gptk_redist_lib(self.r.root, GID), gptk_verify.WINDOWS_DIR, "d3d12.dll")
+        os.chmod(dll, 0o644)
+        with open(dll, "ab") as handle:
+            handle.write(b"damage")
+        os.remove(dmg)
+        code, env = self.setup("--repair")
+        self.assertEqual((code, env["name"], env["step"]), (89, "COPY_VERIFY_FAILED", "gptk"), env)
+        step = env["next_step"]
+        self.assertIn("then run ./setup -- --repair.", step["text"])
+        self.assertNotIn("./setup --repair", step["text"])
+        self.assertEqual(step["command"], "gameport gptk import <dmg>")
 
 
 class RootTest(SetupCase):

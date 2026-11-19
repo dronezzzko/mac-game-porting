@@ -23,7 +23,7 @@ from gameport.steps import Step
 GPTK_ENTRY = "gptk"
 ABSENT, IMPORTED, OPTED_OUT = "absent", "imported", "opted-out"
 REIMPORT = {
-    "text": "Download the image from Apple again (or find the one you have), then run ./setup --repair.",
+    "text": "Download the image from Apple again (or find the one you have), then run ./setup -- --repair.",
     "command": "gameport gptk import <dmg>",
 }
 
