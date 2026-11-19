@@ -77,6 +77,18 @@ def _convert(host: Any, rtf_path: str) -> str:
     return result.stdout
 
 
+def _write_if_changed(host: Any, path: str, data: bytes) -> None:
+    """The licence files are named by their sha256: rewrite one only when it is missing or differs, so a rerun
+    of setup changes nothing."""
+    try:
+        with open(path, "rb") as handle:
+            if handle.read() == data:
+                return
+    except FileNotFoundError:
+        pass
+    host.write_bytes(path, data)
+
+
 def read(host: Any, root: str, candidate: Candidate, known: set[str]) -> LicenseText:
     """The licence for candidate, written as text into the root's cache (GPTK_IMAGE_INVALID when absent)."""
     if candidate.kind == "dmg":
@@ -98,7 +110,7 @@ def read(host: Any, root: str, candidate: Candidate, known: set[str]) -> License
             text = resource.plain_text() or ""
         else:
             rtf = os.path.splitext(target)[0] + ".rtf"
-            host.write_bytes(rtf, resource.data)
+            _write_if_changed(host, rtf, resource.data)
             text = _convert(host, rtf) if not host.dry_run else ""
         source = "image"
     else:
@@ -107,7 +119,7 @@ def read(host: Any, root: str, candidate: Candidate, known: set[str]) -> License
         sha, kind, source = hashlib.sha256(data).hexdigest(), LICENSE_FILE, "volume"
         target = text_path(root, sha)
         text = _convert(host, rtf)
-    host.write_text(target, text)
+    _write_if_changed(host, target, text.encode("utf-8"))
     return LicenseText(sha, kind, target, source, sha in known)
 
 

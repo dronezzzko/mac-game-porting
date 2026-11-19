@@ -498,6 +498,15 @@ class LicenseTest(GptkCase):
         self.assertEqual(textutil[1:4], ["-convert", "txt", "-stdout"])
         self.assertTrue(textutil[4].startswith(self.r.root))
 
+    def test_a_second_read_leaves_the_licence_files_untouched(self) -> None:
+        first = gptk_license.read(self.host, self.r.root, self.candidate(self.dmg), set())
+        files = (first.text_path, os.path.splitext(first.text_path)[0] + ".rtf")
+        for path in files:
+            os.utime(path, ns=(1, 1))
+        again = gptk_license.read(self.host, self.r.root, self.candidate(self.dmg), set())
+        self.assertEqual(again.sha256, first.sha256)
+        self.assertEqual([os.stat(path).st_mtime_ns for path in files], [1, 1])
+
     def test_text_from_license_rtf_on_a_volume(self) -> None:
         lic = gptk_license.read(
             self.host, self.r.root, self.candidate(self.volume), {hashlib.sha256(RTF).hexdigest()}
