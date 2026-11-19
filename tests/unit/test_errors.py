@@ -40,6 +40,15 @@ class GameportErrorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             GameportError("LAUNCH_FAILED", "x", next_step={"cmd": "nope"})
 
+    def test_a_concrete_command_also_fills_the_texts_template(self) -> None:
+        command = "gameport game confirm my-game --main-menu yes"
+        step = GameportError("NEEDS_VISUAL_CHECK", "x", next_step={"command": command}).next_step_dict()
+        self.assertEqual(step["command"], command)
+        self.assertIn(f"`{command}`", step["text"])
+        self.assertNotIn("<id>", step["text"])
+        own = GameportError("NEEDS_VISUAL_CHECK", "x", next_step={"text": "Look.", "command": command})
+        self.assertEqual(own.next_step_dict()["text"], "Look.")
+
     def test_evidence_and_choices_are_normalised(self) -> None:
         err = GameportError(
             "NEEDS_CHOICE", "pick", evidence="rc 1\nline two", choices=["/a", {"value": "/b", "label": "B"}]

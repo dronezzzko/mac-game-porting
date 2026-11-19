@@ -50,7 +50,9 @@ def docs_anchor(code: int) -> str:
 
 
 def next_step_for(name: str, override: str | dict[str, Any] | None = None) -> dict[str, Any]:
-    """The {text, command, url} next step for an exit-code name; a str override replaces the text only."""
+    """The {text, command, url} next step for an exit-code name; a str override replaces the text only. A
+    concrete command without a text of its own also takes the place of the table's command (`<id>` and the
+    like) where the table's text quotes it."""
     row = row_for_name(name)
     step = {"text": row.get("next_step"), "command": row.get("command"), "url": row.get("url")}
     if isinstance(override, str):
@@ -59,6 +61,9 @@ def next_step_for(name: str, override: str | dict[str, Any] | None = None) -> di
         unknown = set(override) - set(step)
         if unknown:
             raise ValueError(f"next_step keys must be text, command or url, not {sorted(unknown)}")
+        template, command = row.get("command"), override.get("command")
+        if command and template and "text" not in override and step["text"]:
+            step["text"] = step["text"].replace(f"`{template}`", f"`{command}`")
         step.update(override)
     return step
 
