@@ -2,7 +2,9 @@
 
 The API set is the union of the graphics imports and delay imports of the main executable and of the DLLs it
 imports from its own folder, one level deep (compat-39). Several D3D generations are reported as candidates
-with their sources, not as a verdict.
+with their sources, not as a verdict. Graphics DLLs those files only name in their data (loaded by name at run
+time, as a Unity player loads d3d11.dll, build-103) are sources too, "named"; the backend counts a named
+Direct3D 11 or 12 only when nothing imports Direct3D 9 or older, or a modern Direct3D (D-40).
 """
 
 from __future__ import annotations
@@ -17,18 +19,40 @@ from gameport.inspect_walk import Walk
 MODERN = {"d3d11", "d3d12"}
 D3D10 = {"d3d10", "d3d10_1"}
 LEGACY = {"d3d9", "d3d8", "ddraw", "opengl32"}
+OLD_D3D = LEGACY - {"opengl32"}
+NAMED = "named"
 
 
 def sources(main: dict[str, Any], examined: dict[str, dict[str, Any]]) -> list[dict[str, str]]:
-    """[{api, file, how: import|delay import}] for the main exe and its same-folder DLL imports."""
+    """[{api, file, how: import|delay import|named}] for the main exe and its same-folder DLL imports;
+    "named" is a graphics DLL the file names in its data without importing it."""
     apis = api_names()
     found = []
     for info in [main, *imported_neighbours(main, examined)]:
+        own = set()
         for how, key in (("import", "imports"), ("delay import", "delay_imports")):
             for dll in info.get(key) or []:
                 if dll_stem(dll) in apis:
                     found.append({"api": dll_stem(dll), "file": info["relpath"], "how": how})
+                    own.add(dll_stem(dll))
+        for stem in info.get("named_dlls") or []:
+            if stem in apis and stem not in own:
+                found.append({"api": stem, "file": info["relpath"], "how": NAMED})
     return found
+
+
+def _named_modern(found: list[dict[str, str]]) -> tuple[set[str], str]:
+    """The modern Direct3D APIs counted from names alone, and the reason; none when an import already
+    settles the generation (a Direct3D 9-or-older or a modern Direct3D import)."""
+    imported = {s["api"] for s in found if s["how"] != NAMED}
+    named = sorted({s["api"] for s in found if s["how"] == NAMED} & MODERN)
+    if not named or imported & (MODERN | OLD_D3D):
+        return set(), ""
+    files = sorted({s["file"] for s in found if s["how"] == NAMED and s["api"] in named})
+    dlls, them = " and ".join(f"{api}.dll" for api in named), "them" if len(named) > 1 else "it"
+    return set(
+        named
+    ), f"; {', '.join(files)} names {dlls} without importing {them}, so it loads {them} at run time"
 
 
 def graphics(
@@ -187,9 +211,11 @@ def backend(
             runtime, gptk = layout.split_engine_id(default_engine)
         except ValueError:
             runtime = None
-    apis = {s["api"] for s in found}
+    by_name, named_why = _named_modern(found)
+    apis = {s["api"] for s in found if s["how"] != NAMED} | by_name
     load_time = {s["api"] for s in found if s["how"] == "import"}
     recommended, kind, renderer, why = _row(apis, load_time, main.get("bits"), bool(runtime and gptk))
+    why += named_why
     engine = None
     if runtime:
         engine = layout.engine_id(runtime, gptk if kind == "gptk" else None)

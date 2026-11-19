@@ -146,6 +146,12 @@ def inspect_folder(
     def examine(rel: str) -> dict[str, Any]:
         return inspect_pe.examine(folder, entries[rel])
 
+    if main:
+        for info in [main, *inspect_rank.imported_neighbours(main, examined)]:
+            if info["relpath"] in entries:
+                info["named_dlls"] = inspect_pe.named_dlls(
+                    folder, entries[info["relpath"]], inspect_rank.api_names()
+                )
     sources = inspect_gfx.sources(main, examined) if main else []
     markers = verdicts.collect_markers(hits, paths, examined)
     product = ((main or {}).get("version") or {}).get("ProductName")

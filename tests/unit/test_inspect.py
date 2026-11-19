@@ -138,6 +138,42 @@ class EngineTest(Base):
 
 
 class GraphicsTest(Base):
+    def test_a_player_dll_that_loads_direct3d_by_name_goes_to_d3dmetal(self) -> None:
+        names = b"\0".join([b"opengl32.dll", b"d3d11.dll", b"D3D12.DLL", "dxgi.dll".encode("utf-16-le")])
+        files = {
+            "Game.exe": {"imports": ["Player.dll", "KERNEL32.dll"]},
+            "Player.dll": {
+                "dll": True,
+                "imports": ["opengl32.dll"],
+                "sections": [(".rdata2", names, b.RDATA)],
+            },
+        }
+        report = self.inspect(files)
+        found = {(s["api"], s["how"]) for s in report["graphics"]["sources"] if s["file"] == "Player.dll"}
+        self.assertEqual(
+            found, {("opengl32", "import"), ("d3d11", "named"), ("d3d12", "named"), ("dxgi", "named")}
+        )
+        backend = report["backend"]
+        self.assertEqual((backend["recommended"], backend["engine"]), ("d3dmetal", GPTK_ENGINE))
+        self.assertIn("Player.dll names d3d11.dll and d3d12.dll", backend["why"])
+        plain = self.inspect(files, default_engine="winecx-gptk-4.8.3+none")["backend"]
+        self.assertEqual((plain["recommended"], plain["engine"]), ("dxvk", "winecx-gptk-4.8.3+none"))
+
+    def test_names_in_code_partial_names_or_beside_a_d3d9_import_change_nothing(self) -> None:
+        in_code = {
+            "Game.exe": {"imports": ["opengl32.dll"], "sections": [(".text2", b"d3d11.dll\0", b.CODE)]}
+        }
+        report = self.inspect(in_code)
+        self.assertEqual([s["how"] for s in report["graphics"]["sources"]], ["import"])
+        self.assertEqual(report["backend"]["recommended"], "wined3d")
+        partial = b"xd3d11.dll\0d3d12.dlls\0d3d11\0"
+        files = {"Game.exe": {"imports": ["opengl32.dll"], "sections": [(".rdata2", partial, b.RDATA)]}}
+        self.assertEqual(self.inspect(files)["backend"]["recommended"], "wined3d")
+        legacy = {"Game.exe": {"imports": ["d3d9.dll"], "sections": [(".rdata2", b"d3d11.dll\0", b.RDATA)]}}
+        report = self.inspect(legacy)
+        self.assertIn(("d3d11", "named"), {(s["api"], s["how"]) for s in report["graphics"]["sources"]})
+        self.assertEqual(report["backend"]["recommended"], "wined3d")
+
     def test_d3d11_goes_to_d3dmetal_with_gptk_and_dxvk_without(self) -> None:
         files = {"Game.exe": D3D11}
         report = self.inspect(files)

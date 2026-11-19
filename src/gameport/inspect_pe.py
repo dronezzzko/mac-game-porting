@@ -17,6 +17,9 @@ EXE_DEPTH = 4
 EXTRA_BY_SIZE = 400
 MAX_PE_FILES = 1000
 PE_EXTENSIONS = ("exe", "dll")
+NAME_SCAN_LIMIT = 64 * 1024 * 1024
+INITIALIZED_DATA, EXECUTABLE = 0x00000040, 0x20000000
+NAME_CHAR = rb"A-Za-z0-9_.\-"
 
 
 def select(walk: Walk, named: set[str]) -> list[FileEntry]:
@@ -85,6 +88,51 @@ def examine(folder: str, entry: FileEntry, *, protectors: bool = True) -> dict[s
     except OSError as exc:
         info["error"] = f"unreadable: {exc.strerror or exc}"
     return info
+
+
+def _name_patterns(stems: set[str]) -> list[tuple[re.Pattern[bytes], str]]:
+    """Each stem + ".dll", case-insensitive: as a whole ASCII name, and as the end of a UTF-16LE name. A wide
+    name is not checked on its left, where the NUL of an ASCII string before it would read as a wide letter:
+    a name found in error only adds an engine that still runs the game's other APIs (D-40)."""
+    names = sorted(stems, key=lambda stem: (-len(stem), stem))
+    ascii_names = b"|".join(re.escape(f"{stem}.dll".encode("ascii")) for stem in names)
+    wide = [
+        b"".join(re.escape(bytes([c])) + b"\\x00" for c in f"{stem}.dll".encode("ascii")) for stem in names
+    ]
+    return [
+        (
+            re.compile(rb"(?<![" + NAME_CHAR + rb"])(" + ascii_names + rb")(?![" + NAME_CHAR + rb"])", re.I),
+            "ascii",
+        ),
+        (
+            re.compile(
+                rb"(" + b"|".join(wide) + rb")(?![" + NAME_CHAR + rb"]\x00)",
+                re.I,
+            ),
+            "utf-16-le",
+        ),
+    ]
+
+
+def named_dlls(folder: str, entry: FileEntry, stems: set[str]) -> list[str]:
+    """The stems whose DLL names appear as text in the file's initialized, non-executable sections: the
+    DLLs it may load by name at run time, which no import table shows. At most NAME_SCAN_LIMIT bytes are
+    read; an unreadable file names nothing."""
+    patterns, found = _name_patterns(stems), set()
+    try:
+        with open_read_only(join(folder, entry.rel)) as handle:
+            image = pe.PE(pe.Reader(handle, size=entry.size))
+            left = NAME_SCAN_LIMIT
+            for section in image.sections:
+                if not section.flags & INITIALIZED_DATA or section.flags & EXECUTABLE or left <= 0:
+                    continue
+                data = image.r.read(section.raw, min(section.raw_size, left), counted=False)
+                left -= len(data)
+                for pattern, encoding in patterns:
+                    found.update(m.group(1).decode(encoding).lower()[:-4] for m in pattern.finditer(data))
+    except (pe.PEError, OSError):
+        return []
+    return sorted(found)
 
 
 def pe_pass(

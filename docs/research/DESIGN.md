@@ -1256,6 +1256,10 @@ same folder, one level deep. The names checked are d3d8, d3d9, d3d10, d3d10_1, d
 opengl32 and vulkan-1 (compat-39). For an engine whose player DLL imports several of these, the result is
 reported as candidates with reasons, not as a verdict.
 
+> **Amended (D-40, build-103):** the same files' data is also scanned for these DLL names, which marks DLLs
+> loaded by name at run time (`how: named`). A named Direct3D 11 or 12 counts for the table below only when no
+> import already settles the generation.
+
 | Condition | Engine | Backend |
 |---|---|---|
 | 64-bit; D3D12 or D3D11; GPTK imported | `<rt>+<gptk>` | d3dmetal |
@@ -1268,7 +1272,8 @@ reported as candidates with reasons, not as a verdict.
 
 `backend=dxmt` exists only when named explicitly. It is experimental and never picked by `auto` (unity-18,
 unity-47, stores-18). `backend=wined3d` and `backend=dxvk` can also be forced per game. A Unity title takes the
-generic D3D11 row, which gives D3DMetal (unity rec 3); nothing in the code is Unity-specific. Engine data never
+generic D3D11 row, which gives D3DMetal (unity rec 3); nothing in the code is Unity-specific. The demo's player
+reaches that row through the names in its data, not through an import (build-103). Engine data never
 disables `d3d12` for Unity players (`never_disable`, unity-53).
 
 ### 8.4 DLL override risk

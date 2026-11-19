@@ -338,6 +338,13 @@ This file records gameport's decisions as of 2026-11-18: what was chosen, what e
 - **Evidence:** DESIGN.md §4.5, [S-dxvk], [S-iso].
 - **Status:** Decided; the Tier B uninstall-and-reinstall run waits for the build. How a skill gives the confirmation follows SPEC.md R-SAFE-08, pending the main session's confirmation noted in D-13.
 
+### D-40 Graphics DLLs a binary names count as sources
+- **Decision:** besides imports and delay imports, inspection scans the initialized, non-executable sections of the main executable and of the DLLs it imports from its own folder for the graphics DLL names of `data/markers.json` (ASCII, and UTF-16LE), at most 64 MiB per file. Each name the file does not import is a source with `how: named`. The backend counts a named Direct3D 11 or 12 only when no import already settles the generation (no Direct3D 9-or-older and no modern Direct3D import), and says so in its reason.
+- **Alternatives:** an engine rule ("Unity means D3D11"), which is engine-specific and guesses from the engine's default; parsing the player's own graphics-API settings, which differ per engine and version.
+- **Reason:** a player that loads its renderer by name has no import to find. Under the import rule alone the demo went to wined3d, even with GPTK imported (build-103). A name found in error costs little: the GPTK engine and DXVK leave Wine's OpenGL and Direct3D 9 in place, so the game's other APIs still run. A missed name loses D3DMetal.
+- **Evidence:** build-103, unity-59, DESIGN.md §8.3 (amended).
+- **Status:** Decided. Unit tests cover ASCII and UTF-16 names, names in code sections, partial names and a Direct3D 9 import; the demo's real inspection is build-103.
+
 ## Spike steps behind the statuses
 
 State as recorded in `docs/research/spike-notes.md` on 2026-11-18.
