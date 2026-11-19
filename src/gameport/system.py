@@ -1,6 +1,6 @@
 """Host facts for doctor and setup (DESIGN.md 3.1, 5.5, 5.6): macOS and beta status, CPU, account, memory,
-desktop session, free space, the Command Line Tools, Rosetta 2, administrator rights, sudo and the read-only
-privacy preflight.
+desktop session, free space, the Command Line Tools, Rosetta 2, administrator rights and the read-only privacy
+preflight. Nothing here runs sudo: only ./setup does (DESIGN.md 5.5 stage 0).
 
 Every probe is read-only (mutates=False, so it runs in dry runs too) and returns a check as doctor lists it:
 {"id", "status" (ok, warn, fail or skip), "version", "source", "next_step", ...}. A check that is not ok also
@@ -300,16 +300,6 @@ def admin(host: Any, user: str | None = None) -> dict[str, Any]:
         return _bad("admin", "dseditgroup", "NOT_ADMIN_ACCOUNT", message, evidence=result.evidence())
     message = f"could not check administrator membership (dseditgroup rc {result.rc})"
     return _bad("admin", "dseditgroup", None, message, status="warn", evidence=result.evidence())
-
-
-def sudo_cached(host: Any) -> dict[str, Any]:
-    """sudo: whether `sudo -n true` runs without a password (plat-33). It never prompts."""
-    result = probe(host, [SUDO, "-n", sys_path(host, TRUE)], timeout=30)
-    if result.ok:
-        return _ok("sudo", "sudo -n true", cached=True)
-    message = "sudo has no cached password: " + (result.stderr.strip() or f"rc {result.rc}")
-    fields = {"status": "warn", "evidence": result.evidence(), "cached": False}
-    return _bad("sudo", "sudo -n true", "NEEDS_ADMIN_PASSWORD", message, **fields)
 
 
 def privacy(host: Any) -> dict[str, Any]:

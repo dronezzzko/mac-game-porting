@@ -1,160 +1,96 @@
-"""gameport.rosetta: sudo routes, the journaled Rosetta install and the macOS-upgrade check, on FakeHost.
-
-Texts are FACTS.md's (plat-18 "Bad CPU type in executable", plat-33 "a password is required") or captured on
-the target Mac.
-"""
+"""gameport.rosetta: the macOS-upgrade check, and the guard that no gameport module builds a sudo argv (only
+./setup runs sudo, DESIGN.md 5.5 stage 0)."""
 
 from __future__ import annotations
 
-import json
+import ast
 import os
-import types
+import unittest
 
-from tests.unit.test_system import BAD_CPU, NO_ROSETTA_RECEIPT, ROSETTA_RECEIPT, SysrootCase
+from tests.unit.test_system import SysrootCase
 
-from gameport import rosetta, steps, system
-from gameport.errors import GameportError
+from gameport import rosetta
+from gameport.errors import REPO_DIR
 
-PASSWORD_REQUIRED = "sudo: a password is required\n"
-SOFTWAREUPDATE_ARGS = ["--install-rosetta", "--agree-to-license"]
-
-
-class SudoTest(SysrootCase):
-    def sudo_n(self, rc: int) -> dict:
-        stderr = PASSWORD_REQUIRED if rc else ""
-        return {"argv_prefix": [system.SUDO, "-n", self.sys + system.TRUE], "rc": rc, "stderr": stderr}
-
-    def test_sudo_needs_password(self) -> None:
-        host = self.host(self.sudo_n(1))
-        check = system.sudo_cached(host)
-        self.assertEqual(
-            (check["status"], check["cached"], check["name"]), ("warn", False, "NEEDS_ADMIN_PASSWORD")
-        )
-        with self.assertRaises(GameportError) as caught:
-            rosetta.admin_route(host, interactive=False, environ={})
-        self.assertEqual(caught.exception.code, 10)
-        self.assertIn("a password is required", "\n".join(caught.exception.evidence))
-        self.assertIn("./setup", caught.exception.next_step_dict()["text"])
-
-    def test_routes(self) -> None:
-        self.assertEqual(
-            rosetta.admin_route(self.host(self.sudo_n(0)), interactive=False, environ={}), "cached"
-        )
-        self.assertEqual(
-            rosetta.admin_route(self.host(self.sudo_n(1)), interactive=True, environ={}), "terminal"
-        )
-        askpass = {"SUDO_ASKPASS": "/usr/local/bin/askpass"}
-        self.assertEqual(
-            rosetta.admin_route(self.host(self.sudo_n(1)), interactive=False, environ=askpass), "askpass"
-        )
-
-    def test_sudo_argv(self) -> None:
-        host = self.host()
-        command = [rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS]
-        self.assertEqual(
-            rosetta.sudo_argv(host, "cached", command),
-            [system.SUDO, "-n", self.sys + rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS],
-        )
-        self.assertEqual(rosetta.sudo_argv(host, "askpass", command)[1], "-A")
-        self.assertEqual(rosetta.sudo_argv(host, "terminal", command)[1], self.sys + rosetta.SOFTWAREUPDATE)
-        with self.assertRaises(ValueError):
-            rosetta.sudo_argv(host, "su", command)
-
-    def test_askpass_route_gives_sudo_its_helper(self) -> None:
-        helper = "/usr/local/bin/askpass"
-        install = [system.SUDO, "-A", self.sys + rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS]
-        host = self.host({"argv_prefix": install}, environ={"SUDO_ASKPASS": helper})
-        rosetta.install(host, accepted_via="flag", route="askpass")
-        self.assertEqual(host.calls[-1]["env"].get("SUDO_ASKPASS"), helper)
-        cached = [system.SUDO, "-n", self.sys + rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS]
-        other = self.host({"argv_prefix": cached}, environ={"SUDO_ASKPASS": helper})
-        rosetta.install(other, accepted_via="flag", route="cached")
-        self.assertNotIn("SUDO_ASKPASS", other.calls[-1]["env"])
-        given = self.host({"argv_prefix": install})
-        rosetta.install(given, accepted_via="prompt", route="askpass", environ={"SUDO_ASKPASS": helper})
-        self.assertEqual(given.calls[-1]["env"].get("SUDO_ASKPASS"), helper)
+PACKAGE = os.path.join(REPO_DIR, "src", "gameport")
 
 
-class RosettaInstallTest(SysrootCase):
-    def missing(self) -> list[dict]:
-        return [
-            {"argv_prefix": [system.ARCH, "-x86_64"], "rc": 1, "stderr": BAD_CPU},
-            {
-                "argv_prefix": [system.PKGUTIL, "--pkg-info=com.apple.pkg.RosettaUpdateAuto"],
-                "rc": 1,
-                "stderr": NO_ROSETTA_RECEIPT,
-            },
-        ]
+def package_sources(folder: str = PACKAGE) -> dict[str, str]:
+    found = {}
+    for top, _, names in os.walk(folder):
+        for name in sorted(n for n in names if n.endswith(".py")):
+            path = os.path.join(top, name)
+            with open(path, encoding="utf-8") as handle:
+                found[os.path.relpath(path, REPO_DIR)] = handle.read()
+    return found
 
-    def softwareupdate(self, rc: int) -> dict:
-        return {
-            "argv_prefix": [system.SUDO, "-n", self.sys + rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS],
-            "rc": rc,
+
+def _names_sudo(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return os.path.basename(node.value) == "sudo"
+    if isinstance(node, ast.JoinedStr) and node.values:
+        return _names_sudo(node.values[-1])
+    return False
+
+
+def sudo_argv_sites(sources: dict[str, str]) -> list[str]:
+    """path:line of every list or tuple whose first item is sudo: the path itself, an f-string ending in it, a
+    name or attribute bound to it anywhere in the sources, or a call given one (sys_path(host, SUDO))."""
+    trees = {rel: ast.parse(text, rel) for rel, text in sources.items()}
+    aliases = {
+        target.id
+        for tree in trees.values()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and _names_sudo(node.value)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+    def is_sudo(node: ast.AST) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in aliases
+        if isinstance(node, ast.Attribute):
+            return node.attr in aliases
+        if isinstance(node, ast.Call):
+            return any(is_sudo(arg) for arg in node.args)
+        return _names_sudo(node)
+
+    return [
+        f"{rel}:{node.lineno}"
+        for rel, tree in trees.items()
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.List, ast.Tuple)) and node.elts and is_sudo(node.elts[0])
+    ]
+
+
+class NoSudoInPythonTest(unittest.TestCase):
+    """./setup is the only place sudo runs (DESIGN.md 2.3, 5.5 stage 0); no gameport module may build a sudo
+    argv, so no CLI command started by a skill can run anything as root."""
+
+    def test_no_module_builds_a_sudo_argv(self) -> None:
+        self.assertEqual(sudo_argv_sites(package_sources()), [])
+
+    def test_the_scan_finds_each_way_of_writing_it(self) -> None:
+        caught = {
+            "constant.py": 'argv = ["/usr/bin/sudo", "-n", "/usr/bin/true"]\n',
+            "alias.py": 'ROOT = "/usr/bin/sudo"\nrun((ROOT, "-v"))\n',
+            "imported.py": "from gameport.system import SUDO\nrun([SUDO, *flags, cmd])\n",
+            "attribute.py": "from gameport import system\nrun([system.SUDO, cmd])\n",
+            "test_root.py": 'run([sys_path(host, SUDO), cmd])\nrun([f"{S}/usr/bin/sudo", cmd])\n',
+            "bare.py": 'run(["sudo", "softwareupdate"])\n',
         }
-
-    def run_step(self, host, **kwargs) -> tuple[GameportError | None, list[dict]]:
-        ctx = types.SimpleNamespace(host=host, root=self.r.root)
-        error = None
-        try:
-            steps.run_steps(ctx, "setup", [rosetta.step(host, **kwargs)])
-        except GameportError as exc:
-            error = exc
-        journal = os.path.join(self.r.root, "state", "journal", "setup.jsonl")
-        with open(journal, encoding="utf-8") as handle:
-            return error, [json.loads(line) for line in handle]
-
-    def test_no_rosetta_install_fails(self) -> None:
-        host = self.host(*self.missing(), self.softwareupdate(1))
-        error, events = self.run_step(host, accepted_via="flag", route="cached")
-        self.assertIsNotNone(error)
-        self.assertEqual((error.code, error.name, error.step), (41, "ROSETTA_UNAVAILABLE", "rosetta"))
-        self.assertIn("softwareupdate rc 1", error.message)
-        failed = [e for e in events if e["event"] == "failed"]
-        self.assertEqual([(e["step"], e["code"]) for e in failed], [("rosetta", 41)])
-        self.assertEqual(events[-1], {**events[-1], "event": "op-end", "result": "failed"})
-
-    def test_still_missing_after_softwareupdate(self) -> None:
-        host = self.host(*self.missing(), self.softwareupdate(0))
-        error, events = self.run_step(host, accepted_via="prompt", route="cached")
+        sites = sudo_argv_sites({"system.py": 'SUDO = "/usr/bin/sudo"\n', **caught})
         self.assertEqual(
-            (error.code, error.message), (41, "Rosetta 2 is still missing after softwareupdate finished")
-        )
-        self.assertIn("failed", [e["event"] for e in events])
-
-    def test_no_licence_installs_nothing(self) -> None:
-        host = self.host(*self.missing())
-        error, _ = self.run_step(host, accepted_via=None, route="cached")
-        self.assertEqual(error.code, 12)
-        self.assertFalse(self.called(host, rosetta.SOFTWAREUPDATE))
-
-    def test_installs_after_acceptance(self) -> None:
-        installed = [
-            {"argv_prefix": [system.ARCH, "-x86_64"]},
-            {
-                "argv_prefix": [system.PKGUTIL, "--pkg-info=com.apple.pkg.RosettaUpdateAuto"],
-                "stdout": ROSETTA_RECEIPT,
-            },
-        ]
-        self.put(system.ROSETTA_RUNTIME, "runtime", 0o755)
-        host = self.host(*[dict(s, times=1) for s in self.missing()], self.softwareupdate(0), *installed)
-        error, events = self.run_step(host, accepted_via="flag", route="cached")
-        self.assertIsNone(error)
-        self.assertEqual([e["event"] for e in events if e.get("step")], ["begin", "done"])
-        command = [self.sys + system.SUDO, "-n", self.sys + rosetta.SOFTWAREUPDATE, *SOFTWAREUPDATE_ARGS]
-        self.assertIn(command, host.commands())
-
-    def test_step_is_skipped_while_rosetta_is_there(self) -> None:
-        self.put(system.ROSETTA_RUNTIME, "runtime", 0o755)
-        host = self.host(
-            {"argv_prefix": [system.ARCH, "-x86_64"]},
-            {
-                "argv_prefix": [system.PKGUTIL, "--pkg-info=com.apple.pkg.RosettaUpdateAuto"],
-                "stdout": ROSETTA_RECEIPT,
-            },
-        )
-        error, events = self.run_step(host, accepted_via=None, route="cached")
-        self.assertIsNone(error)
-        self.assertEqual([e["event"] for e in events if e.get("step")], ["skipped"])
+            sites,
+            ["constant.py:1", "alias.py:2", "imported.py:2", "attribute.py:2", "test_root.py:1",
+             "test_root.py:2", "bare.py:1"],
+        )  # fmt: skip
+        allowed = {
+            "later.py": 'SUDO = "/usr/bin/sudo"\nrun([TRUE, SUDO])\n',
+            "words.py": 'NOTE = ("pseudo", "sudoers")\n',
+            "empty.py": "run([])\n",
+        }
+        self.assertEqual(sudo_argv_sites(allowed), [])
 
 
 class UpgradeTest(SysrootCase):
