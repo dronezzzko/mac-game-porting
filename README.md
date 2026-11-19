@@ -238,6 +238,7 @@ with `-` stays a path.
 | `bin/gameport game undo <id>` | undo the last change |
 | `bin/gameport game diagnose <id>` | explain the last launch and propose one change |
 | `bin/gameport game confirm <id> --main-menu yes` | record what you saw on screen |
+| `bin/gameport game screenshot <id>` | save a picture of the running game's window in its run folder (needs Screen Recording) |
 | `bin/gameport game logs <id> --path` | print the folder that holds the game's launch logs |
 | `bin/gameport game launcher <id> create` | make the Finder launcher |
 | `bin/gameport game recipe <id> --export` | export the game's recipe |

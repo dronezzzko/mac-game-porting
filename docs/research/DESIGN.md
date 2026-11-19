@@ -622,6 +622,7 @@ bottlesmith [--root DIR] [--json] [--non-interactive] [--verbose|--quiet] [--ver
              deps ID list | deps ID add VERB
              diagnose ID [--run latest|UTC]
              confirm ID --main-menu yes|no
+             screenshot ID
              recipe ID [--export FILE]
              launcher ID create|verify|rebuild|remove [--dir DIR]
              snapshot ID | restore ID SNAPSHOT
@@ -630,6 +631,9 @@ bottlesmith [--root DIR] [--json] [--non-interactive] [--verbose|--quiet] [--ver
   store      steam install [--silent --accept-installer-eula] | start | status | stop | remove [--confirm store-steam]
   help       exit-codes [--markdown]
 ```
+
+> **Amended (build-104, build-105):** `game screenshot ID` saves a PNG of the running game's own window in its
+> latest run folder for R-VER-08, after the Screen Recording preflight (17); it is the request code 17 names.
 
 Rules for the tree:
 - `game set` takes exactly one `KEY=VALUE`; two pairs are a usage error (2). That makes "one change at a time" a

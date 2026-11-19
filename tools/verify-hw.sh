@@ -168,6 +168,18 @@ else
       0 | 23) pass "game launch $game --test (exit $rc; 23 leaves the main menu to a person)" ;;
       *) fail "game launch $game --test (exit $rc): $out/launch.json" ;;
       esac
+      if [ "$rc" -eq 0 ] || [ "$rc" -eq 23 ]; then
+        if "$gp" --json game screenshot "$game" >"$out/screenshot.json" 2>"$out/screenshot.err" </dev/null; then
+          pass "game screenshot $game (the path is in $out/screenshot.json)"
+        else
+          rc=$?
+          if [ "$rc" -eq 17 ]; then
+            skip "game screenshot $game: Screen Recording is not granted to this terminal app (exit 17)"
+          else
+            fail "game screenshot $game (exit $rc): $out/screenshot.json"
+          fi
+        fi
+      fi
       "$gp" --json game stop "$game" >"$out/stop.json" 2>"$out/stop.err" </dev/null || :
     fi
   else

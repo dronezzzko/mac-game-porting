@@ -89,6 +89,7 @@ LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
      ("id", "action:list|add", "target?", "--accept-installer-eula"), None),
     ("game diagnose", "explain the last launch and propose one change", ("id", "--run latest|UTC"), None),
     ("game confirm", "record what you saw on screen", ("id", "--main-menu yes|no!"), None),
+    ("game screenshot", "save a picture of the running game's window", ("id",), None),
     ("game recipe", "show or export the game's recipe", ("id", "--export [FILE]"), None),
     ("game launcher", "manage the Finder launcher",
      ("id", "action:create|verify|rebuild|remove", "--dir DIR"), None),

@@ -28,6 +28,7 @@ from gameport import diagnose as diagnosis
 from gameport import launch as launches
 from gameport import launcher as launchers
 from gameport import recipe as recipes
+from gameport import screenshot as screenshots
 from gameport.errors import GameportError
 from gameport.log import redact
 
@@ -204,6 +205,12 @@ def recipe(ctx: Any, args: Any) -> dict[str, Any]:
         "message": f"exported the recipe to {shown}; review it before sharing it in {ctx.repo}/recipes/",
         "next_step": {"command": f"gameport recipe validate {shlex.quote(shown)}"},
     }
+
+
+def screenshot(ctx: Any, args: Any) -> dict[str, Any]:
+    """`game screenshot ID`: a PNG of the running game's window in its latest run folder (needs Screen
+    Recording, 17)."""
+    return screenshots.capture(ctx, args.id)
 
 
 def launcher(ctx: Any, args: Any) -> dict[str, Any]:
