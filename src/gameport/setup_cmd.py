@@ -4,10 +4,11 @@ selftest and default, each a journaled step under the global lock, then a doctor
 
 Exit status: 0 when everything is done (also with --no-gptk, which config.json records); NEEDS_GPTK_IMAGE
 (13) when only the GPTK image is missing, after every other step finished; SELFTEST_FAILED (85) when a
-self-test failed, the engine staying unproven and not the default. --dry-run shows every step's plan and
-changes nothing, even while stage 0 still has Rosetta or Homebrew to install (R-BOOT-05); --check exits
-PENDING (3) while a step would run. A second run skips every step and leaves the manifest unchanged
-(R-BOOT-04).
+self-test failed, the engine staying unproven and not the default. A --gptk PATH that names no GPTK image
+stops a real run before its first step with the code the gptk step would end with, such as 30 or 54.
+--dry-run shows every step's plan and changes nothing, even while stage 0 still has Rosetta or Homebrew to
+install (R-BOOT-05); --check exits PENDING (3) while a step would run. A second run skips every step and
+leaves the manifest unchanged (R-BOOT-04).
 """
 
 from __future__ import annotations
@@ -136,8 +137,10 @@ def finish(ctx: Any, args: argparse.Namespace, stage: Stage1, engines: EngineSte
             raise no_image(data)
         return {**data, "message": "Nothing to do: every setup step is done."}
     if mode == "dry_run":
-        pending = data["pending"]
+        pending, stop = data["pending"], engines.given_image_error()
         text = f"setup would run: {', '.join(pending)}" if pending else "setup has nothing to do"
+        if stop is not None:
+            text = f"setup would stop with {stop.code} before its first step: {stop.message}"
         return {**data, "message": f"{text}. This was a dry run; nothing was changed."}
     data["doctor"] = doctor_summary(ctx)
     _print_doctor(ctx, data["doctor"])
@@ -162,6 +165,8 @@ def run(ctx: Any, args: argparse.Namespace) -> dict[str, Any]:
         _default_link_free(ctx)
     stage = Stage1(ctx, args)
     engines = EngineSteps(stage)
+    if mode == "apply":
+        engines.gptk_preflight()
     with ctx.state.global_lock(ctx.command):
         try:
             result = run_steps(ctx, OP_ID, stage.base_steps() + engines.engine_steps(), mode)

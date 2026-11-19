@@ -7,6 +7,9 @@ other step, including the warm-up and self-test of the +none engine (DXVK and vk
 NEEDS_GPTK_IMAGE (13), and a rerun does nothing until an image appears. A failed self-test is recorded, the
 engine stays unproven and is never made the default; setup then ends with SELFTEST_FAILED (85). The default
 step never overrides a proven default the user chose: a GPTK engine, or +none chosen over a GPTK engine.
+
+A --gptk PATH that names no GPTK image stops a real run before its first step, and the dry run and the check
+say so.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from gameport.errors import GameportError
 from gameport.setup_steps import Stage1, safely
 from gameport.steps import Step
 
-GPTK_ENTRY = "gptk"
+GPTK_ENTRY = GPTK_STEP = "gptk"
 ABSENT, IMPORTED, OPTED_OUT = "absent", "imported", "opted-out"
 REIMPORT = {
     "text": "Download the image from Apple again (or find the one you have), then run ./setup -- --repair.",
@@ -68,6 +71,25 @@ class EngineSteps:
         return gptk.Importer(
             self.ctx, self.args.gptk, accept_flag=bool(self.args.accept_gptk_license), use=False
         )
+
+    def given_image_error(self) -> GameportError | None:
+        """The error the gptk step would stop with because --gptk PATH names no GPTK image, such as 30 when
+        nothing is there or 54; read as that step reads it, by stat alone with no hashing. None otherwise."""
+        if not self.args.gptk:
+            return None
+        try:
+            gptk_find.classify(gptk_find.resolve_user_path(self.ctx, self.args.gptk), self.ctx.home)
+        except GameportError as err:
+            err.step = err.step or GPTK_STEP
+            return err
+        return None
+
+    def gptk_preflight(self) -> None:
+        """A real run stops before its first step when --gptk PATH names no GPTK image, not at the gptk step
+        after the runtime download and the helper build."""
+        err = self.given_image_error()
+        if err is not None:
+            raise err
 
     def gptk_done(self) -> bool:
         if self.args.gptk:
@@ -150,7 +172,11 @@ class EngineSteps:
             f"assemble the engine {self.engine_for('<build>')}"
         )
         if self.args.gptk:
-            return f"import Apple's GPTK libraries from {self.stage.shown(self.args.gptk)}: {imports}"
+            given = f"import Apple's GPTK libraries from {self.stage.shown(self.args.gptk)}"
+            err = self.given_image_error()
+            if err is not None:
+                return f"{given}, but {err.message} (setup would stop with {err.code} before its first step)"
+            return f"{given}: {imports}"
         gids = self.builds()
         if gids:
             return f"record GPTK {gids[-1]} as imported" + (
@@ -170,7 +196,7 @@ class EngineSteps:
 
     def gptk_step(self) -> Step:
         return Step(
-            "gptk",
+            GPTK_STEP,
             self.gptk_plan,
             self.gptk_apply,
             probe=lambda: safely(self.gptk_done),
