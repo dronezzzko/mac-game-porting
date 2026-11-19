@@ -275,6 +275,14 @@ class LoopTest(Base):
         self.assertIn("symptom", data)
 
 
+class UnwatchedTest(unittest.TestCase):
+    def test_a_running_launcher_or_plain_launch_was_not_watched(self) -> None:
+        for mode in ("launcher", "plain"):
+            launch = {"mode": mode, "window": None}
+            text = diagnose.symptom(launch, signatures.facts(launch))
+            self.assertTrue(text.startswith("the last launch was not watched"), (mode, text))
+
+
 class DataTest(unittest.TestCase):
     def test_every_signature_has_a_fixture_and_a_test(self) -> None:
         ids = [s["id"] for s in signatures.load()["signatures"]]

@@ -56,10 +56,12 @@ def _summary(session: Session) -> dict[str, Any]:
     }
 
 
-def _finish(session: Session, before: list[str]) -> None:
-    window = (
-        {"seen": session.window is not None, **(session.window or {})} if session.window else {"seen": False}
-    )
+def _finish(session: Session, before: list[str], *, watched: bool = True) -> None:
+    """Save the run's end. A run that never watched for the window (the launcher's) records no window
+    verdict, so neither diagnose nor `game confirm` reads one into it."""
+    window = None
+    if watched:
+        window = {"seen": True, **session.window} if session.window else {"seen": False}
     new = runlogs.record_new_cache(session.ctx.state, session.game_id, before)
     session.save(
         window=window,
@@ -143,7 +145,7 @@ def _until_exit(session: Session, before: list[str]) -> dict[str, Any]:
                 break
     seconds = session.elapsed()
     session.facts["exit"] = {"rc": rc, "after_s": round(seconds, 1)}
-    _finish(session, before)
+    _finish(session, before, watched=False)
     found = session.facts.get("signatures") or []
     if seconds >= SHORT_RUN_SECONDS and not found:
         return {**_summary(session), "message": f"{session.title} ran for {seconds:.0f} s and quit"}

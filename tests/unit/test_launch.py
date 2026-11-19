@@ -447,6 +447,7 @@ class PreflightTest(unittest.TestCase):
         result = launch.launch_game(self.w.ctx, GAME, from_launcher=True)
         self.assertIn("quit", result["message"])
         self.assertEqual([c for c in self.w.host.calls if c["argv"][0] == "/usr/bin/osascript"], [])
+        self.assertIsNone(self.w.launch_json()["window"], "a launcher run never watches for the window")
 
 
 class StopTest(unittest.TestCase):

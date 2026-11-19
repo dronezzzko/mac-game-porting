@@ -223,7 +223,7 @@ def symptom(launch: dict[str, Any], facts: dict[str, Any]) -> str:
             if facts["d3dmetal_adapter"] is False:
                 text += ": the engine log names another adapter"
         return text
-    if launch.get("mode") == "plain":
+    if launch.get("mode") in ("plain", "launcher"):
         return "the last launch was not watched: launch it with --test --diagnose"
     return "the game started; no window was seen"
 
