@@ -291,10 +291,19 @@ class Remover:
             for entry in self.kept
             if entry["path"]
         ]
+        foreign = any(entry["what"] == "not gameport's" for entry in self.kept)
         lines += [
             "",
             "A bottle's saved games are inside it, under prefix/drive_c/users/crossover.",
             "Run ./setup in the gameport folder to install gameport again; it uses what is kept here.",
+            *(
+                [
+                    "Files that are not gameport's are listed above: move them out of this folder before you "
+                    "run ./setup again, or setup refuses the folder (45)."
+                ]
+                if foreign
+                else []
+            ),
             "To delete a kept bottle and its saved games: gameport uninstall --delete-games --confirm <id>",
         ]
         return "\n".join(lines) + "\n"

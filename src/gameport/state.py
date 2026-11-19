@@ -197,7 +197,8 @@ def check_root_path(path: str, home: str, repo: str = REPO_DIR) -> None:
             raise _unsuitable(f"{shown} cannot be read: {exc.strerror}") from exc
         if stray:
             raise _unsuitable(
-                f"{shown} already holds files that are not gameport's: choose a new or empty folder",
+                f"{shown} already holds files that are not gameport's: move them out of it (they are listed "
+                "below), or choose a new or empty folder",
                 evidence=[redact(os.path.join(path, name), home) for name in stray],
             )
 

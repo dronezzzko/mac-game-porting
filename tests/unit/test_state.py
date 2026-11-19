@@ -117,6 +117,7 @@ class RootSuitabilityTest(unittest.TestCase):
         )
         err = self.assert_unsuitable(st.check_root_path, gaming, self.r.home, REPO_DIR)
         self.assertIn("not gameport's", err.message)
+        self.assertIn("move them out of it", err.message)
         shown = ["bin/backup.sh", "cache/notes.txt", "games/My Game", "logs/2025.txt"]
         self.assertEqual(err.evidence, [os.path.join(gaming, rel) for rel in shown])
         for rel, stray in (

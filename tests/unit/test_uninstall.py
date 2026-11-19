@@ -310,6 +310,17 @@ class OwnedOnlyTest(UninstallCase):
         self.assertFalse(os.path.exists(note))
         self.assertTrue(os.path.isdir(os.path.dirname(note)), "only the note goes, not ~/Library/Caches")
 
+    def test_the_readme_says_to_move_out_what_is_not_gameports_before_setup(self) -> None:
+        stray = os.path.join(self.root, "notes.txt")
+        with open(stray, "w", encoding="utf-8") as handle:
+            handle.write("mine")
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        with open(os.path.join(self.root, "README.txt"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("notes.txt", text)
+        self.assertIn("move them out of this folder before you run ./setup again", text)
+
     def test_remove_brew_formulae_only_when_nothing_uses_them(self) -> None:
         self.mac.dependents["winetricks"] = ["some-other-formula"]
         code, env = self.run_cli("uninstall", "--confirm", "uninstall", "--remove-brew-formulae")
