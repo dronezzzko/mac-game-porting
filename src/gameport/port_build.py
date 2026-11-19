@@ -9,6 +9,7 @@ import os
 import shlex
 from typing import Any
 
+from gameport import bottle as bottle_mod
 from gameport import download, layout, port_plan, port_state, settings, verdict
 from gameport.errors import REPO_DIR, GameportError
 from gameport.log import redact, utc_iso
@@ -129,12 +130,16 @@ def _baseline_source(ctx: Any, args: Any, kind: str, folder: str, exe: str | Non
 
 
 def _conflict(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
-    """The record to use: an earlier port of the same source resumes; another game with this id is 94."""
+    """The record to use: an earlier port of the same source resumes, with the engine its bottle runs on now
+    (a later switch moves it); another game with this id is 94."""
     game_id = record["id"]
     earlier = port_state.load(ctx.state, game_id)
     if not port_state.live(ctx.state, game_id):
         return record
     if earlier is not None and port_state.same_port(earlier, record):
+        current = bottle_mod.try_load(ctx.state, earlier.get("bottle") or game_id)
+        if current is not None and current.get("engine"):
+            earlier = {**earlier, "engine": current["engine"]}
         return earlier
     raise GameportError(
         "CONFLICT",
@@ -217,7 +222,12 @@ def build(ctx: Any, args: Any) -> Plan:
     plan = Plan(used, report, None)
     plan.backend = choice
     plan.curated = shared
-    if used is not record:
+    if used is not record and os.path.isfile(layout.game_recipe(ctx.state.root, used["id"])):
+        plan.warnings.append(
+            f"{used['title']} is already ported as {used['id']}: nothing is left to do, so the port changes "
+            "nothing (--id <new-id> ports a second copy)"
+        )
+    elif used is not record:
         plan.warnings.append(f"an earlier port of this game as {used['id']} continues; its options are kept")
     if used["mode"] == "installer":
         total = _installer_bytes(used)

@@ -85,6 +85,23 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(ledger.baselines(ctx.state, "my-game"), lines)
         self.assertEqual(ledger.pending(ctx.state, "my-game")["key"], "hud.enabled")
 
+    def test_a_finished_port_shows_the_engine_its_bottle_runs_on_now(self) -> None:
+        """The plan and the result of a finished port's rerun name the bottle's engine after a later switch,
+        and say that the game is already ported, not that an earlier port continues."""
+        folder = self.p.game(UNITY)
+        self.assertEqual(self.p.port("--yes", "--", folder)[0], 0)
+        ctx = self.p.context()
+        changes.switch_engine(ctx, "my-game", NONE_ENGINE)
+        changes.keep_pending(ctx, "my-game")
+        code, env, _ = self.p.port("--plan-only", "--", folder)
+        self.assertEqual(code, 0, env)
+        lines = env["data"]["lines"]
+        self.assertIn(f"Bottle: my-game on the engine {NONE_ENGINE}", lines)
+        self.assertTrue(any("already ported as my-game" in line for line in lines), lines)
+        self.assertFalse(any("continues" in line for line in lines), lines)
+        code, env, _ = self.p.port("--yes", "--", folder)
+        self.assertEqual((code, env["data"]["engine"]), (0, NONE_ENGINE), env)
+
     def test_a_bottle_made_again_gets_its_baseline_again(self) -> None:
         folder = self.p.game(UNITY)
         self.assertEqual(self.p.port("--yes", "--", folder)[0], 0)
