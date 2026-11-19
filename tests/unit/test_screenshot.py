@@ -67,9 +67,9 @@ class ScreenshotTest(unittest.TestCase):
         self.privacy(GRANTED)
         self.windows(
             [
-                {"pid": 691, "number": 21, "width": 1920, "height": 1049},
-                {"pid": GAME_PIDS[1], "number": 796, "width": 640, "height": 480},
-                {"pid": GAME_PIDS[1], "number": 797, "width": 1920, "height": 1080},
+                {"pid": 691, "number": 21, "layer": 0, "width": 1920, "height": 1049},
+                {"pid": GAME_PIDS[1], "number": 796, "layer": 0, "width": 640, "height": 480},
+                {"pid": GAME_PIDS[1], "number": 797, "layer": 0, "width": 1920, "height": 1080},
             ]
         )
         self.w.host.add([screenshot.SCREENCAPTURE], rc=0)
@@ -83,10 +83,38 @@ class ScreenshotTest(unittest.TestCase):
         self.assertTrue(os.path.basename(argv[-1]).startswith("screenshot-"))
         self.assertTrue(os.path.isfile(argv[-1]))
 
+    def test_a_game_window_raised_above_the_menu_bar_is_still_its_window(self) -> None:
+        self.w.run(GAME)
+        self.privacy(GRANTED)
+        self.windows(
+            [
+                {"pid": GAME_PIDS[0], "number": 957, "width": 1920, "height": 30, "layer": 0},
+                {"pid": GAME_PIDS[0], "number": 950, "width": 1920, "height": 1080, "layer": 26},
+            ]
+        )
+        self.w.host.add([screenshot.SCREENCAPTURE], rc=0)
+        code, env, _ = self.w.cli("--json", "game", "screenshot", GAME)
+        self.assertEqual((code, env["data"]["window"]["number"]), (0, 950), env)
+        self.assertEqual(env["data"]["window"]["layer"], 26)
+
+    def test_a_captured_display_shows_the_window_above_its_shield(self) -> None:
+        self.w.run(GAME)
+        self.privacy(GRANTED)
+        shield = 2147483628
+        self.windows(
+            [
+                {"pid": GAME_PIDS[0], "number": 950, "width": 1920, "height": 1080, "layer": shield + 1},
+                {"pid": GAME_PIDS[0], "number": 982, "width": 1920, "height": 1080, "layer": shield},
+            ]
+        )
+        self.w.host.add([screenshot.SCREENCAPTURE], rc=0)
+        code, env, _ = self.w.cli("--json", "game", "screenshot", GAME)
+        self.assertEqual((code, env["data"]["window"]["number"]), (0, 950), env)
+
     def test_no_window_of_the_game_on_screen_is_93(self) -> None:
         self.w.run(GAME)
         self.privacy(GRANTED)
-        self.windows([{"pid": 691, "number": 21, "width": 1920, "height": 1049}])
+        self.windows([{"pid": 691, "number": 21, "layer": 0, "width": 1920, "height": 1049}])
         code, env, _ = self.w.cli("--json", "game", "screenshot", GAME)
         self.assertEqual((code, env["name"]), (93, "NOT_FOUND"))
         self.assertIn(f"no window of {EXE}", env["message"])
@@ -95,7 +123,7 @@ class ScreenshotTest(unittest.TestCase):
     def test_a_refused_capture_after_the_preflight_is_17(self) -> None:
         self.w.run(GAME)
         self.privacy(GRANTED)
-        self.windows([{"pid": GAME_PIDS[0], "number": 797, "width": 1920, "height": 1080}])
+        self.windows([{"pid": GAME_PIDS[0], "number": 797, "layer": 0, "width": 1920, "height": 1080}])
         self.w.host.add([screenshot.SCREENCAPTURE], rc=1, stderr="could not create image from display\n")
         code, env, _ = self.w.cli("--json", "game", "screenshot", GAME)
         self.assertEqual((code, env["name"]), (17, "NEEDS_SCREEN_RECORDING"))
