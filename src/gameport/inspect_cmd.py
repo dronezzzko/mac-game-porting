@@ -100,7 +100,9 @@ def summary(report: dict[str, Any], home: str | None) -> list[str]:
     backend = report["backend"]
     if backend["recommended"]:
         engine = f" on {backend['engine']}" if backend["engine"] else ""
-        lines.append(f"Backend: {backend['recommended']}{engine} ({backend['why']}).")
+        renderer = backend.get("renderer") or ""
+        shown = f", rendering with {renderer}" if renderer.lower() != backend["recommended"].lower() else ""
+        lines.append(f"Backend: {backend['recommended']}{engine}{shown} ({backend['why']}).")
     else:
         lines.append(f"Backend: {backend['why']}.")
     return lines

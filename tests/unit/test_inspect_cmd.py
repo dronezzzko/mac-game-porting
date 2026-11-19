@@ -97,6 +97,16 @@ class InspectCommandTest(unittest.TestCase):
         self.assertEqual(lines[0], f"Inspected {folder} as a folder (4 entries).")
         self.assertEqual(lines[5], "next step: Port it into its own bottle.")
 
+    def test_the_summary_names_the_renderer_when_the_setting_differs(self) -> None:
+        folder = self.game({"Game.exe": {"imports": ["d3d12.dll", "dxgi.dll"]}})
+        code, out, _ = self.run_cli("inspect", "--", folder)
+        backend = [line for line in out.splitlines() if line.startswith("Backend:")]
+        self.assertEqual(code, 0)
+        self.assertTrue(backend[0].startswith("Backend: wined3d, rendering with vkd3d ("), backend)
+        code, out, _ = self.run_cli("inspect", "--", self.game({"Game.exe": D3D11}, "Other Game"))
+        backend = [line for line in out.splitlines() if line.startswith("Backend:")]
+        self.assertTrue(backend[0].startswith("Backend: dxvk ("), backend)
+
     def test_arm64_game_is_unsupported(self) -> None:
         code, env = self.envelope("--", self.game({"Game.exe": {"machine": "arm64", **D3D11}}))
         self.assertEqual((code, env["name"]), (38, "GAME_UNSUPPORTED"))
