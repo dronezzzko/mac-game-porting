@@ -10,12 +10,14 @@ them (QUARANTINE_BLOCKED's `gameport setup --repair` restores quarantine and rea
 from __future__ import annotations
 
 import os
+import shlex
 from typing import Any, Callable
 
 from gameport import (
     defaults,
     engine,
     gptk_find,
+    gptk_license,
     gptk_store,
     layout,
     pins,
@@ -27,6 +29,7 @@ from gameport import setup_peers as peers
 from gameport.checks import Check
 from gameport.doctor_host import SETUP_STEP
 from gameport.errors import GameportError
+from gameport.log import redact
 from gameport.system import make_check
 
 WARN_NAMES = {
@@ -137,20 +140,49 @@ def _gptk(scope: Any, gid: str) -> dict[str, Any]:
     )
 
 
+def _import_command(path: str) -> str:
+    return f"gameport gptk import {shlex.quote(path)}"
+
+
 def _absent(scope: Any) -> dict[str, Any]:
-    """No build imported: NEEDS_GPTK_IMAGE (13), a warning after the --no-gptk opt-out (DESIGN 6.6)."""
-    missing = gptk_find.no_image()
+    """No build imported (DESIGN 6.6): NEEDS_GPTK_IMAGE (13) when no image is found; when one is waiting in
+    ~/Downloads or on a volume, NEEDS_GPTK_LICENSE (14) until its licence is accepted, then PENDING (3) with
+    the exact import command; a warning after the --no-gptk opt-out."""
     opted_out = bool(scope.ctx.state.config().get("no_gptk"))
     message = "no GPTK build is imported, so games use DXVK and vkd3d instead of D3DMetal"
     if opted_out:
         message += " (you chose --no-gptk)"
+    status = "warn" if opted_out else "fail"
+    images = [c for c in gptk_find.find_images(scope.ctx.home) if c.kind != "partial"]
+    if not images:
+        missing = gptk_find.no_image()
+        return make_check(
+            "gptk", status, source="your GPTK image", name=missing.name, message=message, **missing.data
+        )
+    image = images[0].path
+    accepted = {a.get("license_sha256") for a in gptk_license.acceptances(scope.ctx.state.root)}
+    license_sha = gptk_license.image_license_sha256(image) if images[0].kind == "dmg" else None
+    if license_sha is None or license_sha not in accepted:
+        step = {
+            "text": "Read Apple's licence (gameport gptk license prints where its text is), then run the "
+            "import in Terminal and type accept, or add --accept-gptk-license yourself.",
+            "command": _import_command(image),
+        }
+        name = "NEEDS_GPTK_LICENSE"
+    else:
+        step = {
+            "text": "Import the image you already accepted the licence for.",
+            "command": _import_command(image),
+        }
+        name = "PENDING"
+    found = redact(image, scope.ctx.home)
     return make_check(
         "gptk",
-        "warn" if opted_out else "fail",
-        source="your GPTK image",
-        name=missing.name,
-        message=message,
-        **missing.data,
+        status,
+        source=found,
+        name=name,
+        message=f"{message}; your image {found} is not imported yet",
+        next_step=step,
     )
 
 

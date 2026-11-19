@@ -206,7 +206,7 @@ class World:
         make_engine(self.root, GPTK_ENGINE)
         make_engine(self.root, NONE_ENGINE)
         self.state.update_config(default_engine=GPTK_ENGINE)
-        self.ctx = types.SimpleNamespace(state=self.state, host=self.host, log=None, ui=None)
+        self.ctx = types.SimpleNamespace(state=self.state, host=self.host, log=None, ui=None, home=self.home)
 
     def bottle(self, bottle_id: str = "demo", **options: Any) -> dict[str, Any]:
         options.setdefault("engine_id", GPTK_ENGINE)

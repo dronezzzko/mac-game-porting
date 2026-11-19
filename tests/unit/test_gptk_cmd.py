@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shlex
 import shutil
 from unittest import mock
 
@@ -69,7 +70,7 @@ class GptkCommandTest(CliCase):
         self.assertEqual((code, env["name"], env["step"]), (14, "NEEDS_GPTK_LICENSE", "licence"))
         sha = hashlib.sha256(RTF).hexdigest()
         self.assertEqual(env["data"]["license_path"], gptk_license.text_path(self.r.root, sha))
-        self.assertEqual(env["next_step"]["command"], "gameport gptk import <dmg>")
+        self.assertEqual(env["next_step"]["command"], f"gameport gptk import {shlex.quote(self.dmg)}")
         self.assertFalse(os.path.exists(layout.gptk_root(self.r.root)))
         self.imported()
         code, env = self.run_cli("gptk", "list")

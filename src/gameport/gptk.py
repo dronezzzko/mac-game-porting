@@ -90,7 +90,9 @@ class Importer:
         candidate = self.resolve()
         known = gptk_verify.known_licenses(self.builds)
         self.lic = gptk_license.read(self.host, self.root, candidate, known)
-        self.acceptance = gptk_license.accept(self.ctx, self.lic, flag=self.accept_flag, image=self.image)
+        self.acceptance = gptk_license.accept(
+            self.ctx, self.lic, flag=self.accept_flag, image=self.image, image_path=candidate.path
+        )
 
     def already_imported(self) -> bool:
         """The copy step's probe: this image (by sha256) or this folder's build is imported and intact."""

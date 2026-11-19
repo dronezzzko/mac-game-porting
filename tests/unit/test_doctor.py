@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shlex
 import shutil
 import sys
 import types
@@ -23,10 +24,22 @@ from tests.support.fakehost import FakeHost
 from tests.support.tmproots import make_dir, make_roots, tree_snapshot
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE, World
 from tests.unit.test_brew import INFO
+from tests.unit.test_gptk import DMG_NAME, build_dmg
 from tests.unit.test_runtime import DF_OUTPUT, diskutil_info
 from tests.unit.test_system import CLANG_VERSION, CLT_RECEIPT, PRIVACY, rosetta_scenarios, sw_vers
 
-from gameport import brew, cli, crossover, doctor, doctor_host, doctor_items, doctor_parts, layout, system
+from gameport import (
+    brew,
+    cli,
+    crossover,
+    doctor,
+    doctor_host,
+    doctor_items,
+    doctor_parts,
+    gptk_license,
+    layout,
+    system,
+)
 from gameport import state as state_mod
 from gameport.checks import Check
 from gameport.state import State
@@ -388,6 +401,20 @@ class PartsTest(DoctorCase):
         self.assertTrue(absent["next_step"]["url"].startswith("https://developer.apple.com/"))
         world.state.update_config(no_gptk=True)
         self.assertEqual(doctor_parts.gptk_builds(self.scope(world.ctx))[0]["status"], "warn")
+
+    def test_an_image_waiting_in_downloads_needs_its_licence_then_the_import(self) -> None:
+        world = World(self)
+        shutil.rmtree(layout.gptk_root(world.root))
+        image = build_dmg(os.path.join(world.home, "Downloads", DMG_NAME))
+        waiting = doctor_parts.gptk_builds(self.scope(world.ctx))[0]
+        self.assertEqual((waiting["status"], waiting["name"]), ("fail", "NEEDS_GPTK_LICENSE"))
+        self.assertEqual(waiting["next_step"]["command"], f"gameport gptk import {shlex.quote(image)}")
+        self.assertIn("not imported yet", waiting["message"])
+        accepted = {"acceptances": [{"license_sha256": gptk_license.image_license_sha256(image)}]}
+        world.state.host.write_json(layout.licenses_json(world.root), accepted)
+        pending = doctor_parts.gptk_builds(self.scope(world.ctx))[0]
+        self.assertEqual((pending["status"], pending["name"]), ("fail", "PENDING"))
+        self.assertEqual(pending["next_step"]["command"], f"gameport gptk import {shlex.quote(image)}")
 
     def test_helpers_and_the_launcher_binary(self) -> None:
         world = World(self)

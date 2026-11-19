@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +23,7 @@ from gameport.log import redact, utc_iso
 
 TEXTUTIL = "/usr/bin/textutil"
 LICENSE_FILE = "License.rtf"
+IMPORT_COMMAND = "gameport gptk import <dmg>"
 ACCEPT_WORD = "accept"
 SCHEMA = 1
 SCOPE = (
@@ -162,7 +164,9 @@ def notes(lic: LicenseText, root: str) -> list[str]:
     return found
 
 
-def accept(ctx: Any, lic: LicenseText, *, flag: bool, image: dict[str, Any]) -> dict[str, Any]:
+def accept(
+    ctx: Any, lic: LicenseText, *, flag: bool, image: dict[str, Any], image_path: str | None = None
+) -> dict[str, Any]:
     """The user's acceptance, by the typed flag or the typed word; otherwise NEEDS_GPTK_LICENSE (14)."""
     shown = redact(lic.text_path, ctx.home)
     extra = notes(lic, ctx.state.root)
@@ -183,7 +187,9 @@ def accept(ctx: Any, lic: LicenseText, *, flag: bool, image: dict[str, Any]) -> 
                 next_step={
                     "text": f"Read the licence in {shown}, then run the import in Terminal and type accept, "
                     "or type --accept-gptk-license yourself.",
-                    "command": "gameport gptk import <dmg>",
+                    "command": f"gameport gptk import {shlex.quote(image_path)}"
+                    if image_path
+                    else IMPORT_COMMAND,
                 },
                 data=data,
             )
