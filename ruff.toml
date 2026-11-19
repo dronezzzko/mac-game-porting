@@ -1,7 +1,7 @@
 target-version = "py39"
 line-length = 110
 src = ["src", "tools", "tests"]
-extend-exclude = [".tools", ".spike", ".evidence", ".progress", "build"]
+extend-exclude = [".tools", ".spike", ".evidence", ".progress", "build", ".claude/worktrees"]
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
