@@ -9,6 +9,7 @@ judge-10). A failed detach is only a warning: the next run detaches stale mounts
 from __future__ import annotations
 
 import os
+import shlex
 from typing import Any
 
 from gameport import layout
@@ -19,6 +20,7 @@ DISKUTIL = "/usr/sbin/diskutil"
 HDIUTIL = "/usr/bin/hdiutil"
 ATTACH_TIMEOUT = 120
 DETACH_TIMEOUT = 60
+BUSY = "Resource busy"
 
 
 def is_mount(path: str) -> bool:
@@ -30,6 +32,24 @@ def _has_content(path: str) -> bool:
         return bool(os.listdir(path))
     except OSError:
         return False
+
+
+def attached_at(host: Any, image: str) -> list[str]:
+    """Where image is already attached, from `hdiutil info`: each block's `image-path` line, then
+    tab-separated device lines whose third field is a mount point (build-106)."""
+    result = host.run([HDIUTIL, "info"], host.system_env(), timeout=DETACH_TIMEOUT, mutates=False)
+    found: list[str] = []
+    current = None
+    for line in result.stdout.splitlines() if result.ok else []:
+        if line.startswith("===="):
+            current = None
+        elif line.startswith("image-path"):
+            current = line.split(":", 1)[1].strip()
+        elif current and os.path.realpath(current) == os.path.realpath(image) and line.startswith("/dev/"):
+            fields = line.split("\t")
+            if len(fields) >= 3 and fields[2].strip():
+                found.append(fields[2].strip())
+    return found
 
 
 def attach(host: Any, image: str, mount_point: str) -> str:
@@ -60,6 +80,17 @@ def attach(host: Any, image: str, mount_point: str) -> str:
         return "hdiutil"
     evidence += result.evidence(4)
     detach(host, mount_point)
+    elsewhere = attached_at(host, image) if any(BUSY in line for line in evidence) else []
+    if elsewhere:
+        where = elsewhere[0]
+        raise GameportError(
+            "IMAGE_ATTACH_FAILED",
+            f"{redact(image, host.home)} is already attached at {redact(where, host.home)}, so it cannot be "
+            "attached read-only for the import",
+            evidence=evidence,
+            next_step=f"Eject it with Finder's eject button, or run `hdiutil detach {shlex.quote(where)}`, "
+            "then run the import again.",
+        )
     raise GameportError(
         "IMAGE_ATTACH_FAILED",
         f"{redact(image, host.home)} could not be attached read-only",

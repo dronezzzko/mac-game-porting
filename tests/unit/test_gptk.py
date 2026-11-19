@@ -342,6 +342,23 @@ class ImportTest(GptkCase):
         self.assertEqual(self.expect("IMAGE_ATTACH_FAILED", self.run_import).code, 55)
         self.assert_nothing_left()
 
+    def test_an_image_attached_elsewhere_is_named_with_how_to_eject_it(self) -> None:
+        elsewhere = "/Volumes/Evaluation environment for Windows games"
+        self.host.add(["/usr/sbin/diskutil", "image", "attach"], rc=1, stderr="Operation canceled\n")
+        self.host.add(["/usr/bin/hdiutil", "attach"], rc=1, stderr="hdiutil: attach failed - Resource busy\n")
+        info = (
+            "framework       : 710.60.2\n================================================\n"
+            f"image-path      : {self.dmg}\n/dev/disk4\tApple_partition_scheme\t\n"
+            f"/dev/disk4s2\tApple_HFS\t{elsewhere}\n"
+        )
+        self.host.add(["/usr/bin/hdiutil", "info"], stdout=info)
+        err = self.expect("IMAGE_ATTACH_FAILED", self.run_import)
+        self.assertIn(f"already attached at {elsewhere}", err.message)
+        step = err.next_step_dict()["text"]
+        self.assertIn(f"hdiutil detach '{elsewhere}'", step)
+        self.assertNotIn("corrupt", step)
+        self.assert_nothing_left()
+
     def test_interrupt_detaches_the_image(self) -> None:
         self.host.interrupt_tool = DITTO
         err = self.expect("INTERRUPTED", self.run_import)
