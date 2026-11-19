@@ -138,6 +138,12 @@ def _main_program(ctx: Any, game_id: str, doc: dict[str, Any]) -> str | None:
         return None
 
 
+def _launcher_of(app: str) -> str | None:
+    """The game id in a gameport launcher's Info.plist, else None."""
+    value = (read_info(app) or {}).get("GameportGameId")
+    return value if isinstance(value, str) and value else None
+
+
 def _existing(ctx: Any, game_id: str, app: str) -> str | None:
     """The path of this game's intact launcher at app; CONFLICT (94) for anything else in the way."""
     entry = ctx.state.manifest().find(manifest_id(game_id))
@@ -145,10 +151,15 @@ def _existing(ctx: Any, game_id: str, app: str) -> str | None:
     if os.path.lexists(app):
         if old and os.path.realpath(old) == os.path.realpath(app) and owned(app, game_id, entry):
             return app
+        other = _launcher_of(app)
+        what = (
+            f"is the launcher of {other}"
+            if other and other != game_id
+            else "is not a launcher gameport made (or it was changed)"
+        )
         raise GameportError(
             "CONFLICT",
-            f"{redact(app, ctx.home)} exists and is not a launcher gameport made (or it was changed); "
-            "it is left as it is",
+            f"{redact(app, ctx.home)} exists and {what}; it is left as it is",
             next_step={"text": "Move it away, or make the launcher in another folder with --dir."},
         )
     if old and os.path.lexists(old):
@@ -190,6 +201,9 @@ def create(ctx: Any, game_id: str, *, directory: str | None = None) -> str:
     doc = recipe.load(state.root, game_id)
     folder = _folder(ctx, game_id, directory)
     app = os.path.join(folder, bundle_name(doc["title"], game_id))
+    other = _launcher_of(app) if os.path.lexists(app) else None
+    if other and other != game_id:
+        app = os.path.join(folder, bundle_name(f"{doc['title']} ({game_id})", game_id))
     if _existing(ctx, game_id, app):
         return app
     if directory:

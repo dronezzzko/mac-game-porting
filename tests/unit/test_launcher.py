@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from tests.support import pebuilder as b
-from tests.support.tmproots import remove_tree
+from tests.support.tmproots import remove_tree, tree_snapshot
 from tests.unit.gamekit import EXE, GAME, GameWorld
 
 from gameport import helpers_build, launcher, layout, peers, recipe, state
@@ -218,6 +218,29 @@ class LauncherTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.app))
         self.assertIsNone(self.w.state.manifest(reload=True).find("launcher:demo"))
         self.assertIsNone(recipe.local(self.w.root, GAME)["launcher"])
+
+    def other_bundle(self, info: dict) -> str:
+        contents = os.path.join(self.app, "Contents")
+        os.makedirs(contents)
+        with open(os.path.join(contents, "Info.plist"), "wb") as handle:
+            plistlib.dump(info, handle)
+        return contents
+
+    def test_a_title_taken_by_another_games_launcher_gets_the_id_added(self) -> None:
+        contents = self.other_bundle({"GameportGameId": "demo-copy", "CFBundleName": "Demo Game"})
+        before = tree_snapshot(contents)
+        self.w.host.add(SIGN).add(VERIFY)
+        path = launcher.create(self.w.ctx, GAME)
+        self.assertEqual(path, os.path.join(self.w.r.launcher_dir, f"Demo Game ({GAME}).app"))
+        self.assertEqual(tree_snapshot(contents), before)
+        self.assertEqual(self.w.state.manifest(reload=True).find("launcher:demo")["path"].rsplit("/", 1)[1],
+                         f"Demo Game ({GAME}).app")  # fmt: skip
+
+    def test_an_app_gameport_did_not_make_is_still_a_conflict(self) -> None:
+        self.other_bundle({"CFBundleName": "Demo Game"})
+        with self.assertRaises(GameportError) as caught:
+            launcher.create(self.w.ctx, GAME)
+        self.assertEqual(caught.exception.name, "CONFLICT")
 
     def test_a_bundle_with_another_game_id_is_not_owned(self) -> None:
         self.sign_ok()
