@@ -23,7 +23,7 @@ from tests.unit.bottlekit import GPTK, GPTK_ENGINE, HOST_ENV, NONE_ENGINE, RUNTI
 from tests.unit.test_doctor import FakeMac
 from tests.unit.test_store_steam import TASKS
 
-from gameport import bottle, cli, layout, runlogs, state
+from gameport import bottle, brew, cli, layout, runlogs, state
 from gameport import store_steam_client as steam_client
 from gameport.state import State
 
@@ -293,6 +293,32 @@ class OwnedOnlyTest(UninstallCase):
             [[self.mac.brew, "unpin", "winetricks"], [self.mac.brew, "uninstall", "--formula", "winetricks"]],
         )
         self.assertNotIn("winetricks", self.mac.installed)
+
+    def test_formulae_an_install_pulled_in_are_removed_after_it(self) -> None:
+        manifest = self.world.state.manifest()
+        primary = manifest.find("brew:winetricks")
+        manifest.remove_entry("brew:winetricks")
+        for name, version in (("cabextract", "1.12"), ("p7zip", "17.06")):
+            self.mac.installed[name] = version
+            entry = brew.formula_entry(
+                name, owned=True, version=version, is_pinned=False, dependency_of="winetricks"
+            )
+            manifest.add_entry(entry)
+        manifest.add_entry(primary)
+        manifest.save()
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall", "--remove-brew-formulae")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(
+            self.brew_changes(),
+            [
+                [self.mac.brew, "unpin", "winetricks"],
+                [self.mac.brew, "uninstall", "--formula", "winetricks"],
+                [self.mac.brew, "uninstall", "--formula", "cabextract"],
+                [self.mac.brew, "uninstall", "--formula", "p7zip"],
+            ],
+        )
+        for name in ("winetricks", "cabextract", "p7zip"):
+            self.assertNotIn(name, self.mac.installed)
 
     def test_adopted_formulae_and_homebrew_are_never_removed(self) -> None:
         manifest = self.world.state.manifest()

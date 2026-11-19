@@ -42,6 +42,10 @@ def executable(path: str, text: str = "#!/bin/sh\n") -> str:
     return path
 
 
+# What `brew install winetricks` added on the target Mac (.evidence/tierb/01-setup-first/brew-after.txt).
+PULLED_IN = {"winetricks": {"cabextract": "1.12", "p7zip": "17.06"}}
+
+
 class FakeMac:
     """A Mac set up as the target Mac is: system files in temporary folders, captured probe answers and a
     Homebrew whose installed formulae, pins and dependents persist across the hosts of one test."""
@@ -109,12 +113,17 @@ class FakeMac:
             out = "".join(f"{f}\n" for f in sorted(self.pinned))
         elif args[:2] == ["info", "--json=v2"]:
             out = INFO
+        elif args == ["list", "--formula"]:
+            out = "".join(f"{f}\n" for f in sorted(self.installed))
         elif args[:2] == ["install", "--formula"]:
+            for dependency, version in PULLED_IN.get(name, {}).items():
+                self.installed.setdefault(dependency, version)
             self.installed[name] = "20260125"
         elif args[:1] in (["pin"], ["unpin"]):
             (self.pinned.add if args[0] == "pin" else self.pinned.discard)(name)
         elif args[:2] == ["uses", "--installed"]:
-            out = "".join(f"{d}\n" for d in self.dependents.get(name, []))
+            users = {f for f, deps in PULLED_IN.items() if name in deps and f in self.installed}
+            out = "".join(f"{d}\n" for d in sorted(users | set(self.dependents.get(name, []))))
         elif args[:2] == ["uninstall", "--formula"]:
             self.installed.pop(name, None)
         else:

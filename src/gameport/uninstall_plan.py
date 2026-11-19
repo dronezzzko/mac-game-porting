@@ -161,6 +161,7 @@ def _entries(state: Any, plan: Plan) -> None:
             plan.launchers.append(entry)
         elif kind == "brew-formula" and not entry.get("preexisting"):
             plan.formulae.append(entry)
+            plan.formulae.sort(key=lambda found: 1 if found.get("dependency_of") else 0)
         elif kind == "external-cache" and isinstance(path, str) and _d3dm_name(path):
             plan.caches.append(entry)
         elif isinstance(path, str) and not inside(state.expand_manifest_path(path), state.root):

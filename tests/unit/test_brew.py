@@ -32,6 +32,12 @@ NOT_INSTALLED = call("list", "--versions", "winetricks", rc=1)
 INSTALLED = call("list", "--versions", "winetricks", stdout="winetricks 20260125\n")
 NOT_PINNED = call("list", "--pinned")
 PINNED = call("list", "--pinned", stdout="winetricks\n")
+BEFORE_INSTALL = call("list", "--formula", stdout="git\ngh\n")
+AFTER_INSTALL = call("list", "--formula", stdout="cabextract\ngh\ngit\np7zip\nwinetricks\n")
+PULLED_VERSIONS = (
+    call("list", "--versions", "cabextract", stdout="cabextract 1.12\n"),
+    call("list", "--versions", "p7zip", stdout="p7zip 17.06\n"),
+)
 OWNED = {
     "id": "brew:winetricks",
     "kind": "brew-formula",
@@ -105,25 +111,61 @@ class EnsureFormulaTest(BrewCase):
         host = self.brew_host(
             dict(NOT_INSTALLED, times=1),
             call("info", "--json=v2", "winetricks", stdout=INFO),
+            dict(BEFORE_INSTALL, times=1),
             call("install", "--formula", "winetricks"),
             INSTALLED,
+            AFTER_INSTALL,
+            *PULLED_VERSIONS,
             NOT_PINNED,
             call("pin", "winetricks"),
         )
         entry = brew.ensure_formula(host, "winetricks")
+        pulled_in = entry.pop("pulled_in")
         self.assertEqual(entry, {**OWNED, "tap": "homebrew/core", "pinned": True})
+        self.assertEqual([d["id"] for d in pulled_in], ["brew:cabextract", "brew:p7zip"])
         self.assertEqual(
-            self.brew_calls(host),
+            self.brew_calls(host)[:6],
             [
                 ["list", "--versions", "winetricks"],
                 ["info", "--json=v2", "winetricks"],
+                ["list", "--formula"],
                 ["install", "--formula", "winetricks"],
                 ["list", "--versions", "winetricks"],
-                ["list", "--pinned"],
-                ["pin", "winetricks"],
+                ["list", "--formula"],
             ],
         )
+        self.assertEqual(self.brew_calls(host)[-2:], [["list", "--pinned"], ["pin", "winetricks"]])
         self.assert_brew_env(host)
+
+    def test_the_formulae_an_install_pulls_in_are_owned_and_unpinned(self) -> None:
+        host = self.brew_host(
+            dict(NOT_INSTALLED, times=1),
+            call("info", "--json=v2", "winetricks", stdout=INFO),
+            dict(BEFORE_INSTALL, times=1),
+            call("install", "--formula", "winetricks"),
+            INSTALLED,
+            AFTER_INSTALL,
+            *PULLED_VERSIONS,
+            NOT_PINNED,
+            call("pin", "winetricks"),
+        )
+        pulled_in = brew.ensure_formula(host, "winetricks")["pulled_in"]
+        self.assertEqual(
+            [
+                (d["id"], d["version"], d["owned"], d["preexisting"], d["pinned"], d["dependency_of"])
+                for d in pulled_in
+            ],
+            [
+                ("brew:cabextract", "1.12", True, False, False, "winetricks"),
+                ("brew:p7zip", "17.06", True, False, False, "winetricks"),
+            ],
+        )
+        self.assertNotIn(["pin", "cabextract"], self.brew_calls(host))
+
+    def test_a_formula_already_installed_pulls_nothing_in(self) -> None:
+        host = self.brew_host(INSTALLED, NOT_PINNED)
+        self.assertNotIn("pulled_in", brew.ensure_formula(host, "winetricks"))
+        self.assertNotIn(["list", "--formula"], self.brew_calls(host))
 
     def test_adopts_a_formula_installed_before_gameport(self) -> None:
         host = self.brew_host(INSTALLED, NOT_PINNED)
@@ -148,6 +190,7 @@ class EnsureFormulaTest(BrewCase):
         host = self.brew_host(
             NOT_INSTALLED,
             call("info", "--json=v2", "winetricks", stdout=INFO),
+            BEFORE_INSTALL,
             call(
                 "install", "--formula", "winetricks", rc=1, stderr="Error: winetricks: no bottle available\n"
             ),

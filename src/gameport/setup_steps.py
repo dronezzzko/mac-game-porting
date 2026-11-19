@@ -243,7 +243,10 @@ class Stage1:
 
     def record_formulae(self) -> None:
         for entry in self.formulae:
+            pulled_in = entry.pop("pulled_in", [])
             self.state.manifest().add_entry(entry)
+            for dependency in pulled_in:
+                self.state.manifest().add_entry(dependency)
 
     def brew_step(self) -> Step:
         return Step(

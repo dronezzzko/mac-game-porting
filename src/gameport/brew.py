@@ -128,8 +128,10 @@ def plan(formula: str) -> str:
     return f"brew install {formula} from homebrew/core (no auto-update, upgrade or analytics), then pin it"
 
 
-def formula_entry(formula: str, *, owned: bool, version: str, is_pinned: bool) -> dict[str, Any]:
-    return {
+def formula_entry(
+    formula: str, *, owned: bool, version: str, is_pinned: bool, dependency_of: str | None = None
+) -> dict[str, Any]:
+    entry = {
         "id": f"brew:{formula}",
         "kind": "brew-formula",
         "owned": owned,
@@ -138,17 +140,46 @@ def formula_entry(formula: str, *, owned: bool, version: str, is_pinned: bool) -
         "tap": CORE_TAP,
         "pinned": is_pinned,
     }
+    if dependency_of:
+        entry["dependency_of"] = dependency_of
+    return entry
+
+
+def installed_formulae(host: Any) -> set[str]:
+    """Every installed formula's name (`brew list --formula`), so an install can tell what it pulled in."""
+    result = _brew(host, "list", "--formula")
+    if not result.ok:
+        raise _failed(f"brew list --formula failed (rc {result.rc})", result)
+    return set(result.stdout.split())
+
+
+def _pulled_in(host: Any, formula: str, before: set[str]) -> list[dict[str, Any]]:
+    """Manifest entries for the formulae an install added besides `formula` itself: gameport installed them,
+    so uninstall --remove-brew-formulae may remove them once nothing else uses them."""
+    added = sorted(installed_formulae(host) - before - {formula})
+    return [
+        formula_entry(
+            name,
+            owned=True,
+            version=installed_version(host, name) or "",
+            is_pinned=False,
+            dependency_of=formula,
+        )
+        for name in added
+    ]
 
 
 def ensure_formula(host: Any, formula: str, *, previous: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Install `formula` from homebrew/core unless it is installed, pin it when gameport owns it, and return
     its manifest entry. `previous` is the formula's earlier manifest entry: a formula gameport installed stays
-    owned on reruns, while one found installed without that entry is adopted (preexisting, never pinned)."""
+    owned on reruns, while one found installed without that entry is adopted (preexisting, never pinned).
+    When it installs, the entry's "pulled_in" lists entries for the formulae Homebrew added with it."""
     if formula not in FORMULAE:
         raise ValueError(f"gameport installs only {', '.join(FORMULAE)}, not {formula!r}")
     _require_brew(host)
     owned = bool(previous and previous.get("owned") and not previous.get("preexisting"))
     version = installed_version(host, formula)
+    pulled_in: list[dict[str, Any]] = []
     if version is None:
         meta = info(host, formula)
         if meta["tap"] != CORE_TAP or meta["name"] != formula:
@@ -156,6 +187,7 @@ def ensure_formula(host: Any, formula: str, *, previous: Mapping[str, Any] | Non
                 f"{formula} would come from {meta['tap']} as {meta['name']}; gameport uses homebrew/core only"
             )
             raise _failed(message)
+        before = installed_formulae(host)
         result = _brew(host, "install", "--formula", formula, change=True)
         if not result.ok:
             raise _failed(f"brew install {formula} failed (rc {result.rc})", result)
@@ -163,10 +195,14 @@ def ensure_formula(host: Any, formula: str, *, previous: Mapping[str, Any] | Non
         if version is None:
             raise _failed(f"brew install {formula} finished, but brew does not list {formula} as installed")
         owned = True
+        pulled_in = _pulled_in(host, formula, before)
     is_pinned = formula in pinned(host)
     if owned and not is_pinned:
         is_pinned = _brew(host, "pin", formula, change=True).ok
-    return formula_entry(formula, owned=owned, version=version, is_pinned=is_pinned)
+    entry = formula_entry(formula, owned=owned, version=version, is_pinned=is_pinned)
+    if pulled_in:
+        entry["pulled_in"] = pulled_in
+    return entry
 
 
 def formula_done(host: Any, formula: str, entry: Mapping[str, Any] | None) -> bool:
@@ -186,8 +222,9 @@ def uses(host: Any, formula: str) -> list[str]:
 
 def remove_formula(host: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
     """Uninstall a formula gameport installed, unless another installed formula uses it; never an adopted
-    one, never Homebrew itself, and never the formulae it pulled in. Reports instead of raising, so uninstall
-    can list what is left: {"id", "removed", "reason", "command"} ("command" is what the user can run)."""
+    one and never Homebrew itself. The formulae an install pulled in have entries of their own (with
+    "dependency_of"); uninstall removes them after the formula that needed them. Reports instead of raising,
+    so uninstall can list what is left: {"id", "removed", "reason", "command"} ("command" is what to run)."""
     formula = str(entry["id"]).partition(":")[2]
     report: dict[str, Any] = {
         "id": entry["id"],
