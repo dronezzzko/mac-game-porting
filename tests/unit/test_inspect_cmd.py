@@ -15,8 +15,9 @@ from unittest import mock
 from tests.support import pebuilder as b
 from tests.support.fakehost import host_factory
 from tests.support.tmproots import make_roots
+from tests.unit.bottlekit import NONE_ENGINE, make_engine
 
-from gameport import cli, inspect, inspect_cmd
+from gameport import cli, inspect, inspect_cmd, paths
 from gameport.host import Host
 from gameport.state import State
 from gameport.ui import UI
@@ -73,6 +74,7 @@ class InspectCommandTest(unittest.TestCase):
         self.assert_nothing_run()
 
     def test_json_report_for_a_folder(self) -> None:
+        make_engine(self.r.root, NONE_ENGINE)
         folder = self.game(UNITY)
         code, env = self.envelope("--", folder)
         self.assertEqual((code, env["ok"]), (0, True))
@@ -86,6 +88,7 @@ class InspectCommandTest(unittest.TestCase):
         self.assert_nothing_run()
 
     def test_human_summary_is_five_lines(self) -> None:
+        make_engine(self.r.root, NONE_ENGINE)
         folder = self.game(UNITY)
         code, out, _ = self.run_cli("inspect", "--", folder)
         lines = out.splitlines()
@@ -96,6 +99,21 @@ class InspectCommandTest(unittest.TestCase):
         )
         self.assertEqual(lines[0], f"Inspected {folder} as a folder (4 entries).")
         self.assertEqual(lines[5], "next step: Port it into its own bottle.")
+
+    def test_before_setup_the_next_step_is_setup(self) -> None:
+        """plan-only-needs-setup: every port, --plan-only included, exits 93 until ./setup has installed an
+        engine, so with none installed inspect names ./setup instead of a port that cannot run yet."""
+        folder = self.game(UNITY)
+        code, env = self.envelope("--", folder)
+        step = {
+            "text": "Run ./setup first; it installs the engine a port needs.",
+            "command": "./setup",
+            "url": None,
+        }
+        self.assertEqual((code, env["next_step"]), (0, step))
+        code, out, _ = self.run_cli("inspect", "--", folder)
+        self.assertEqual((code, out.splitlines()[5:]), (0, [f"next step: {step['text']}", "  ./setup"]))
+        self.assertEqual([h.calls for h in self.hosts], [[], []])
 
     def test_the_summary_names_the_renderer_when_the_setting_differs(self) -> None:
         folder = self.game({"Game.exe": {"imports": ["d3d12.dll", "dxgi.dll"]}})
@@ -123,6 +141,25 @@ class InspectCommandTest(unittest.TestCase):
             sorted(env["data"]["evidence"]),
             ["GAME.EXE is a 16-bit Windows program", "dos/SETUP.EXE is a DOS program"],
         )
+
+    def test_a_lone_file_that_is_no_program_is_31_and_a_dos_program_stays_38(self) -> None:
+        """CR-07: a document, a library or a script gives 31 with a hint (SPEC 5.2 step 5); a DOS program is
+        38 whatever its extension, as a DOS .exe is."""
+        folder = self.game(
+            {"readme.txt": b"x", "game.dll": {"dll": True, **D3D11}, "GAME.COM": b.build_mz("dos")}
+        )
+        for name, hint in (
+            ("readme.txt", paths.OTHER_FILE_HINT),
+            ("game.dll", paths.UNSUPPORTED_HINTS[".dll"]),
+        ):
+            with self.subTest(name):
+                code, env = self.envelope("--", os.path.join(folder, name))
+                self.assertEqual(
+                    (code, env["name"], env["next_step"]["text"]), (31, "PATH_UNSUPPORTED", hint)
+                )
+        code, env = self.envelope("--", os.path.join(folder, "GAME.COM"))
+        self.assertEqual((code, env["name"]), (38, "GAME_UNSUPPORTED"))
+        self.assertIn("GAME.COM is a DOS program", env["message"])
 
     def test_folder_without_programs_is_34(self) -> None:
         code, env = self.envelope("--", self.game({"readme.txt": b"x", "data/a.pak": b"x"}))

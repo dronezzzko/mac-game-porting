@@ -292,6 +292,47 @@ class PathMatrixTest(unittest.TestCase):
             folder = self.game(name)
             self.assertEqual(self.resolve(folder).resolved, folder, repr(name))
 
+    def test_row30_a_folder_that_holds_the_root(self) -> None:
+        """The folder above <root> (~/Library/Application Support, or /Volumes/Games after setup --root
+        /Volumes/Games/gameport) would put gameport's own bottles and state into the game's copy."""
+        container = self.game("Container")
+        root = os.path.join(container, "gameport")
+        os.makedirs(root)
+        linked = os.path.join(self.x, "root-link")
+        os.symlink(root, linked)
+        for given in (root, linked):
+            with self.subTest(root=given):
+                with self.assertRaises(GameportError) as caught:
+                    paths.resolve(container, home=self.home, root=given, cwd=self.r.base)
+                self.assertEqual((caught.exception.code, caught.exception.name), (33, "PATH_FORBIDDEN"))
+                self.assertIn("holds the gameport root", caught.exception.message)
+                lone = paths.resolve(os.path.join(container, "Game.exe"), home=self.home, root=given)
+                self.assertEqual(lone.kind, "exe")
+                self.assertIn("holds the gameport root", lone.folder_refused or "")
+        self.assertIsNone(paths.refused_reason(os.path.join(container, "game"), root=root))
+        self.assertIsNone(paths.refused_reason(self.game("Other"), root=root))
+
+    def test_row31_a_file_that_is_no_folder_exe_or_msi(self) -> None:
+        """SPEC 5.2 step 5: anything other than a folder, an .exe or an .msi gives 31 with a hint; an .exe or
+        an .msi without its header is still 34 (rows 17 and 20)."""
+        cases = {
+            "readme.txt": (b"hello", paths.OTHER_FILE_HINT),
+            "manual.pdf": (b"%PDF-1.4\n", paths.OTHER_FILE_HINT),
+            "no extension": (b"data", paths.OTHER_FILE_HINT),
+            "game.dll": (build_pe(dll=True), paths.UNSUPPORTED_HINTS[".dll"]),
+            "Start.bat": (b"@echo off\r\n", paths.UNSUPPORTED_HINTS[".bat"]),
+            "START.CMD": (b"@echo off\r\n", paths.UNSUPPORTED_HINTS[".cmd"]),
+            "install.sh": (b"#!/bin/sh\n", paths.UNSUPPORTED_HINTS[".sh"]),
+        }
+        for name, (data, hint) in cases.items():
+            with self.subTest(name):
+                err = self.refused("PATH_UNSUPPORTED", write_bytes(os.path.join(self.x, name), data))
+                self.assertEqual((err.code, err.next_step_dict()["text"]), (31, hint))
+        err = self.refused("NO_WINDOWS_GAME", write_bytes(os.path.join(self.x, "fake.exe"), b"MZ only"))
+        self.assertEqual(err.evidence, ["found: fake.exe (no PE header)"])
+        err = self.refused("NO_WINDOWS_GAME", write_bytes(os.path.join(self.x, "fake.msi"), b"PK\3\4"))
+        self.assertEqual(err.evidence, ["found: fake.msi (no MSI header)"])
+
 
 class BoundsTest(unittest.TestCase):
     def setUp(self) -> None:

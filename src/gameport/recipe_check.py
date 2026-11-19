@@ -1,9 +1,10 @@
 """Recipe validation (DESIGN.md section 10.1): the gameport.recipe/1 schema in data/recipe-schema.json, the
 settings keys, and the privacy rules. A recipe may name files, sizes and hashes, but never their contents; it
-may hold no unix or home-folder path, no drive path outside C:\\Games\\<Folder> or the Windows users crossover
-and Public (%USERPROFILE%-relative paths are fine), no e-mail address, no URL with a query string, no
-credential-like key, no token-like or other high-entropy string outside a *sha256 field, and it is at most
-64 KB. Pure: it reads only the schema file."""
+may hold no unix or home-folder path (a one-part /word has the shape of a Windows switch, and a ~ between
+spaces is punctuation), no drive path outside C:\\Games\\<Folder> or the Windows users crossover and Public
+(%USERPROFILE%-relative paths are fine), no e-mail address, no URL with a query string, no credential-like
+key, no token-like or other high-entropy string outside a *sha256 field, and it is at most 64 KB. Pure: it
+reads only the schema file."""
 
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ RECIPE_SCHEMA = "gameport.recipe/1"
 MAX_SHOWN = 12
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 QUERY_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s?#]*\?")
-UNIX_PATH = re.compile(r"(?:^|[\s\"'=(,;])(?:/|~(?=/|$|\s)|\$HOME\b|\$\{HOME\})")
+UNIX_PATH = re.compile(r"(?:^|[\s\"'=(,;])(?P<word>/[^\s\"']*|~(?=/|$)|\$HOME\b|\$\{HOME\})")
+WINDOWS_SWITCH = re.compile(r"/[A-Za-z0-9?][^\s/\"']*")
 HOME_PARTS = re.compile(r"(?i)/(?:Users|home|private|Volumes|var/folders)/")
 DRIVE = re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]")
 ALLOWED_DRIVE = re.compile(r"(?i)c:[\\/](?:games[\\/][^\\/\s\"']+|users[\\/](?P<user>[^\\/\s\"']+))")
@@ -118,6 +120,13 @@ def _token_like(text: str, rules: dict[str, Any]) -> bool:
     return False
 
 
+def _unix_path(text: str) -> bool:
+    """A unix path, ~ or $HOME at the start of a word. A one-part /word is a Windows switch, which a GOG play
+    task's arguments may hold (compat-34)."""
+    words = (found.group("word") for found in UNIX_PATH.finditer(text))
+    return any(not WINDOWS_SWITCH.fullmatch(word) for word in words) or bool(HOME_PARTS.search(text))
+
+
 def _drive_problem(text: str, rules: dict[str, Any]) -> str | None:
     for match in DRIVE.finditer(text):
         allowed = ALLOWED_DRIVE.match(text, match.start())
@@ -135,7 +144,7 @@ def string_problem(text: str, rules: dict[str, Any], *, hashed: bool = False) ->
         return "holds line breaks or control characters (file contents are never stored)"
     if len(text) > rules["max_string"]:
         return f"is longer than {rules['max_string']} characters (file contents are never stored)"
-    if UNIX_PATH.search(text) or HOME_PARTS.search(text):
+    if _unix_path(text):
         return "holds a unix path, ~ or $HOME (recipes use paths relative to the game folder)"
     drive = _drive_problem(text, rules)
     if drive:

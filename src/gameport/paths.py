@@ -38,11 +38,16 @@ UNSUPPORTED_HINTS = {
     ".app": "This is a macOS app, not a Windows game: give the Windows game's folder or installer.",
     ".pkg": "This is a macOS installer package, not a Windows game.",
     ".lnk": "This is a Windows shortcut: give the game's folder or its .exe instead.",
+    ".dll": "This is a library the game loads, not the game: give the game's folder or its .exe.",
+    ".bat": "This is a Windows batch script: give the game's folder or the .exe it starts.",
+    ".cmd": "This is a Windows batch script: give the game's folder or the .exe it starts.",
+    ".sh": "This is a shell script, not a Windows game: give the Windows game's folder or installer.",
     **{
         ext: EXTRACT_FIRST
         for ext in (".dmg", ".iso", ".zip", ".rar", ".7z", ".tar", ".tgz", ".gz", ".bz2", ".xz")
     },
 }
+OTHER_FILE_HINT = "Give the game's folder, its Windows .exe or its installer."
 WINDOWS_PATH_HINT = "That is a Windows path: give the macOS path instead (drag the folder from Finder)."
 CONTROL_HINT = "The path holds a line break or invisible characters: drag the folder from Finder again."
 
@@ -320,6 +325,8 @@ def refused_reason(path: str, *, root: str | None = None, home: str | None = Non
         for base in {os.path.abspath(root), os.path.realpath(root)}:
             if target == base or target.startswith(base.rstrip("/") + "/"):
                 return "that is inside the gameport root (its bottles, engines and caches)"
+            if base.startswith(target.rstrip("/") + "/"):
+                return "that folder holds the gameport root (its bottles, engines and caches)"
     return None
 
 
@@ -403,7 +410,9 @@ def find_windows_program(
 def classify(
     path: str, *, fs: LocalFS | None = None, probe_contents: bool = True, home: str | None = None
 ) -> dict[str, Any]:
-    """folder, exe (game or installer; its folder is the parent) or msi; 31, 33 or 34 otherwise."""
+    """folder, exe (game or installer; its folder is the parent) or msi. An .app and any other file are 31
+    with a hint; an .exe or .msi without its header and a folder without either are 34; too big a folder
+    is 33."""
     fs = fs or LocalFS()
     shown = redact(path, home)
     try:
@@ -438,6 +447,10 @@ def classify(
         raise GameportError(
             "PATH_UNSUPPORTED", f"{shown} is an installer data file", next_step=hint, data=data
         )
+    if ext not in (".exe", ".msi"):
+        raise GameportError(
+            "PATH_UNSUPPORTED", f"{shown} is not a folder, an .exe or an .msi", next_step=OTHER_FILE_HINT
+        )
     try:
         if ext == ".exe" and is_pe(path, fs):
             return {"kind": "exe", "folder": parent, "file": name, "exe": name, "found": {}}
@@ -448,7 +461,7 @@ def classify(
     raise GameportError(
         "NO_WINDOWS_GAME",
         f"{shown} is not a Windows program or installer",
-        evidence=[f"found: {name} ({'no PE header' if ext == '.exe' else 'not an .exe, .msi or folder'})"],
+        evidence=[f"found: {name} ({'no PE header' if ext == '.exe' else 'no MSI header'})"],
     )
 
 

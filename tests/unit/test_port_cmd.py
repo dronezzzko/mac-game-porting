@@ -5,15 +5,17 @@ idempotent reruns. A PortHost plays Wine and cp; recipe.create_game is a stand-i
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import types
 import unittest
 
+from tests.support import pebuilder as b
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
-from tests.unit.portkit import D3D9_32, D3D11, D3D12, UNITY, PortWorld
+from tests.unit.portkit import D3D9_32, D3D11, D3D12, UNITY, PortWorld, read_json
 
-from gameport import layout, port_plan, selftest_run, store_steam_client
+from gameport import layout, paths, port_plan, selftest_run, store_steam_client
 
 
 class PathFlowTest(unittest.TestCase):
@@ -64,6 +66,46 @@ class PathFlowTest(unittest.TestCase):
         self.assertEqual(
             (data["source"]["folder"], data["main_exe"]), (os.path.join(folder, "Bin"), "Game.exe")
         )
+
+    def test_a_folder_that_holds_the_root_is_refused(self) -> None:
+        """CR-02: the folder above the gameport root would copy gameport's own bottles and state into the new
+        bottle, and in place it would show them to the game; a lone game .exe there is refused as well."""
+        self.p.game(UNITY)
+        lone = b.write_pe(os.path.join(self.p.base, "Game.exe"), **D3D11)
+        before = self.p.snapshot_root()
+        for given in (self.p.base, lone):
+            with self.subTest(path=os.path.basename(given)):
+                code, env, _ = self.p.port("--plan-only", "--", given)
+                self.assertEqual((code, env["name"]), (33, "PATH_FORBIDDEN"), env)
+                self.assertIn("holds the gameport root", env["message"])
+        self.assertEqual(self.p.snapshot_root(), before)
+
+    def test_a_lone_file_that_is_not_a_program(self) -> None:
+        """CR-07: SPEC 5.2 step 5 gives 31 with a hint for a file that is not a folder, an .exe or an .msi; a
+        DOS program keeps its plain 38 whatever its name says."""
+        folder = self.p.game({"readme.txt": b"read me", "GAME.COM": b.build_mz("dos")}, name="Old")
+        code, env, _ = self.p.port("--plan-only", "--", os.path.join(folder, "readme.txt"))
+        self.assertEqual((code, env["name"]), (31, "PATH_UNSUPPORTED"), env)
+        self.assertEqual(env["next_step"]["text"], paths.OTHER_FILE_HINT)
+        code, env, _ = self.p.port("--plan-only", "--", os.path.join(folder, "GAME.COM"))
+        self.assertEqual((code, env["name"]), (38, "GAME_UNSUPPORTED"), env)
+        self.assertIn("GAME.COM is a DOS program", env["message"])
+
+
+class GogArgumentsTest(unittest.TestCase):
+    def test_a_windows_switch_and_a_spaced_tilde_title_reach_the_recipe(self) -> None:
+        """CR-01: the GOG primary play task's arguments become launch.args (compat-34). A Windows switch such
+        as /nologo and a title with " ~ " pass the recipe rules, so the port's last step writes the recipe."""
+        p = PortWorld(self, real_recipe=True)
+        task = {"isPrimary": True, "path": "Game.exe", "type": "FileTask", "arguments": "/nologo /high"}
+        info = json.dumps({"name": "Switch ~ Edition", "playTasks": [task]}).encode()
+        code, env, _ = p.port("--yes", "--", p.game({"Game.exe": D3D11, "goggame-1.info": info}))
+        self.assertEqual(code, 0, env)
+        recipe = read_json(env["data"]["recipe"])
+        self.assertEqual(
+            (recipe["title"], recipe["launch"]["args"]), ("Switch ~ Edition", ["/nologo", "/high"])
+        )
+        self.assertTrue(os.path.isfile(env["data"]["local"]))
 
 
 class PlanTest(unittest.TestCase):

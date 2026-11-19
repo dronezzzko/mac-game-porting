@@ -219,6 +219,41 @@ class PrivacyTest(unittest.TestCase):
         self.assertEqual((code, env["name"]), (97, "RECIPE_INVALID"))
         self.assertTrue(any("unix path" in line for line in env["data"]["problems"]))
 
+    def test_a_windows_switch_or_a_spaced_tilde_is_not_a_path(self) -> None:
+        """CR-01: a GOG play task passes Windows switches such as /nologo (compat-34), and a title may hold
+        " ~ ". A one-part word after / names no folder; a real unix or home path is still refused."""
+        allowed = {
+            "a switch": self.changed(launch__args=["/nologo"]),
+            "switches after an argument": self.changed(launch__args=["-dx11", "/high", "/?", "/SILENT"]),
+            "a log switch": self.changed(launch__log_args=["/log"]),
+            "a tilde between words": self.changed(title="Game ~ Edition"),
+            "a switch in the history": self.changed(
+                history=[recipe.history_item("launch.args=-dx11 /high", "kept", "main menu reached")]
+            ),
+        }
+        for label, doc in allowed.items():
+            with self.subTest(label):
+                self.assertEqual(problems_of(doc), [])
+        home_path = "/" + "/".join(("Users", "x", "Games"))
+        refused = (home_path, "~/Games", "~", "$HOME/x", "${HOME}/x", "-log /tmp/x.log", "/Volumes/G/x",
+                   "/private/tmp/x", "/x/y", "/", "//server/share", "/nologo/")  # fmt: skip
+        for text in refused:
+            with self.subTest(text):
+                found = problems_of(self.changed(launch__args=["-x", text]))
+                self.assertTrue(any("unix path" in line for line in found), found)
+
+    def test_a_switch_set_on_the_game_reaches_its_recipe(self) -> None:
+        """CR-01: game set launch.args=/nologo and then game confirm keep the switch in the recipe and its
+        history, where the recipe rules refused it (97) after the ledger had already kept the change."""
+        self.w.system()
+        code, env, _ = self.w.cli("--json", "game", "set", GAME, "launch.args=/nologo")
+        self.assertEqual(code, 0, env)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "yes")
+        self.assertEqual(code, 0, env)
+        doc = recipe.load(self.w.root, GAME)
+        self.assertEqual((doc["launch"]["args"], doc["status"]), (["/nologo"], "working"))
+        self.assertIn("launch.args=/nologo", [item["change"] for item in doc["history"]])
+
     def test_size_limit(self) -> None:
         doc, found = recipe_check.parse(b" " * (64 * 1024 + 1))
         self.assertIsNone(doc)

@@ -10,6 +10,7 @@ import os
 import shlex
 from typing import Any
 
+from gameport import engine as engines
 from gameport import inspect, pe, rules, ui, verdict
 from gameport.errors import GameportError
 from gameport.inspect_walk import open_read_only
@@ -21,12 +22,14 @@ UNSUPPORTED_FORMATS = {
     "le": "a VxD or OS/2 program",
     "lx": "an OS/2 program",
 }
+SETUP_FIRST = {"text": "Run ./setup first; it installs the engine a port needs.", "command": "./setup"}
 
 
 def _old_program(err: GameportError) -> GameportError:
-    """paths reports a lone .exe without a PE header as 34; a 16-bit or DOS program is 38 instead."""
+    """paths reports a lone .exe without a PE header as 34 and any other file as 31; a 16-bit or DOS program
+    is 38 instead, whatever its name (GAME.COM)."""
     path = (err.data.get("input") or {}).get("resolved")
-    if err.name != "NO_WINDOWS_GAME" or not path or not os.path.isfile(path):
+    if err.name not in ("NO_WINDOWS_GAME", "PATH_UNSUPPORTED") or not path or not os.path.isfile(path):
         return err
     try:
         with open_read_only(path) as handle:
@@ -123,7 +126,11 @@ def run(ctx: Any, args: Any) -> dict[str, Any]:
         verdict.enforce(report)
     for line in summary(report, ctx.home):
         ctx.ui.out(line)
-    if report["verdict"]["tier"] != "blocked":
+    if report["verdict"]["tier"] == "blocked":
+        return report
+    if not engines.engine_ids(ctx.root):
+        report["next_step"] = dict(SETUP_FIRST)
+    else:
         path = report["input"]["resolved"]
         report["next_step"] = {
             "text": "Port it into its own bottle.",
