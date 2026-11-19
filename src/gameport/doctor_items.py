@@ -16,6 +16,7 @@ from gameport import setup_peers as peers
 from gameport.checks import Check
 from gameport.doctor_host import info_warning
 from gameport.doctor_parts import guarded, summarise
+from gameport.errors import GameportError
 from gameport.log import redact
 from gameport.state import valid_id
 from gameport.system import make_check
@@ -103,9 +104,18 @@ def launchers(scope: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _on_gptk(state: Any, game_id: str) -> bool:
+    """The game's bottle already runs on a GPTK engine (moved after the import); unknown counts as not."""
+    try:
+        record = bottle_mod.try_load(state, bottle_mod.bottle_for_game(state, game_id))
+        return record is not None and layout.split_engine_id(record["engine"])[1] is not None
+    except (GameportError, KeyError, ValueError):
+        return False
+
+
 def _game(scope: Any, game_id: str) -> dict[str, Any]:
     recipe = peers.call(peers.RECIPE_LOAD, scope.ctx.state.root, game_id)
-    if recipe.get("provisional") != PROVISIONAL:
+    if recipe.get("provisional") != PROVISIONAL or _on_gptk(scope.ctx.state, game_id):
         return make_check(
             f"games.{game_id}",
             "ok",

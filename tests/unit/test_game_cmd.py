@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from tests.support.tmproots import tree_snapshot
-from tests.unit.gamekit import EXE, GAME, GPTK_ENGINE, WINDOW, GameWorld, Windows, write_run
+from tests.unit.gamekit import EXE, GAME, GPTK_ENGINE, NONE_ENGINE, WINDOW, GameWorld, Windows, write_run
 
 from gameport import changes, launcher, layout, ledger, peers, recipe, runlogs
 from gameport.errors import GameportError
@@ -49,6 +49,18 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(doc["verification"]["checked_on"]["macos"], "27.3")
         self.assertEqual(doc["engine"]["tested_with"], GPTK_ENGINE)
         self.assertEqual(ledger.changes(self.w.state, GAME)[0]["result"], "kept")
+
+    def test_keeping_a_move_to_gptk_clears_the_provisional_mark(self) -> None:
+        world = GameWorld(self, engine=NONE_ENGINE)
+        world.system()
+        doc = recipe.load(world.root, GAME)
+        doc["provisional"] = "gptk-absent"
+        recipe.save(world.state, GAME, doc)
+        changes.switch_engine(world.ctx, GAME, GPTK_ENGINE)
+        code, env, _ = world.cli("--json", "game", "confirm", GAME, "--main-menu", "yes")
+        self.assertEqual(code, 0, env)
+        doc = recipe.load(world.root, GAME)
+        self.assertEqual((doc["provisional"], doc["engine"]["requires"]), (None, ["d3dmetal"]))
 
     def test_confirm_no_keeps_it_as_better(self) -> None:
         self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")

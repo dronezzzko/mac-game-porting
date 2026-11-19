@@ -498,6 +498,18 @@ class PartsTest(DoctorCase):
         self.assertEqual(check["next_step"]["command"], "gameport game set demo engine=default")
         self.assertIsNone(doctor.first_failure([check], strict=True), "information only")
 
+    def test_a_game_already_moved_to_a_gptk_engine_is_not_called_provisional(self) -> None:
+        world = World(self)
+        world.state.host.write_json(layout.gptk_import_json(world.root, "4.0b3-1-1"), {"files": {}})
+        fake_module(self, "gameport.recipe", load=lambda root, game_id: {"provisional": "gptk-absent"})
+        for engine_id, status in ((GPTK_ENGINE, "ok"), (NONE_ENGINE, "warn")):
+            with self.subTest(engine=engine_id):
+                shutil.rmtree(layout.bottles_dir(world.root), ignore_errors=True)
+                world.bottle("demo", engine_id=engine_id)
+                os.makedirs(layout.game_dir(world.root, "demo"), exist_ok=True)
+                check = doctor_items.games(self.scope(world.ctx))[0]
+                self.assertEqual((check["id"], check["status"]), ("games.demo", status))
+
     def test_crossover_is_information_only(self) -> None:
         from tests.unit.test_crossover import make_app
 

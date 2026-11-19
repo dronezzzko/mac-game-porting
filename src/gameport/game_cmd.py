@@ -157,6 +157,8 @@ def _record_kept(
         if kept.get("kind") == "engine":
             has_gptk = layout.split_engine_id(record["engine"])[1] is not None
             doc["engine"]["requires"] = ["d3dmetal"] if has_gptk else []
+            if has_gptk:
+                doc["provisional"] = None
         doc["history"].append(recipes.history_item(_change_text(kept), "kept", verdict))
 
 
