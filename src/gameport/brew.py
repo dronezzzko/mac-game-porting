@@ -1,10 +1,12 @@
 """Homebrew (DESIGN.md 3.1, 4.4, 4.5): adopt /opt/homebrew/bin/brew, install the homebrew/core formulae
 gameport needs (winetricks, D16), pin the ones gameport installed so their versions stay fixed (plat-09), and
-remove only those, only when no other installed formula uses them.
+remove only those, only when no other installed formula uses them. Uninstall takes gameport's pin off again
+even when the formula stays, because `brew upgrade` skips a pinned formula and `brew uninstall` refuses one
+(build-125).
 
 Every brew call gets HOMEBREW_NO_AUTO_UPDATE=1, HOMEBREW_NO_INSTALL_UPGRADE=1 and HOMEBREW_NO_ANALYTICS=1
 (plat-08, plat-54, judge-18). A formula installed before gameport is recorded as preexisting and is never
-pinned or removed. The functions that change things are for apply steps, not dry runs.
+pinned, unpinned or removed. The functions that change things are for apply steps, not dry runs.
 """
 
 from __future__ import annotations
@@ -220,9 +222,31 @@ def uses(host: Any, formula: str) -> list[str]:
     return sorted(line.strip() for line in result.stdout.splitlines() if line.strip())
 
 
+def unpin_owned(host: Any, entry: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Take off the pin ensure_formula put on a formula gameport installed (its entry says "pinned"). None
+    when there is no such pin: an adopted formula, one gameport never pinned (a pin there is the user's
+    own), or one no longer pinned. Reports instead of raising: {"id", "unpinned", "reason", "command"}."""
+    formula = str(entry["id"]).partition(":")[2]
+    if not entry.get("owned") or entry.get("preexisting") or not entry.get("pinned"):
+        return None
+    if not present(host) or formula not in pinned(host):
+        return None
+    result = _brew(host, "unpin", formula, change=True)
+    if result.ok:
+        return {"id": entry["id"], "unpinned": True, "reason": "unpinned", "command": None}
+    return {
+        "id": entry["id"],
+        "unpinned": False,
+        "reason": f"brew unpin {formula} failed (rc {result.rc})",
+        "command": f"{BREW} unpin {formula}",
+        "evidence": result.evidence(),
+    }
+
+
 def remove_formula(host: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
     """Uninstall a formula gameport installed, unless another installed formula uses it; never an adopted
-    one and never Homebrew itself. The formulae an install pulled in have entries of their own (with
+    one and never Homebrew itself. gameport's pin goes first, so a formula that stays is unpinned too
+    ("unpinned" in the report). The formulae an install pulled in have entries of their own (with
     "dependency_of"); uninstall removes them after the formula that needed them. Reports instead of raising,
     so uninstall can list what is left: {"id", "removed", "reason", "command"} ("command" is what to run)."""
     formula = str(entry["id"]).partition(":")[2]
@@ -235,13 +259,18 @@ def remove_formula(host: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
         return {**report, "reason": "it was installed before gameport, so gameport keeps it", "command": None}
     if not present(host) or installed_version(host, formula) is None:
         return {**report, "removed": True, "reason": "already removed", "command": None}
+    pin = unpin_owned(host, entry)
+    if pin is not None:
+        if not pin["unpinned"]:
+            return {**report, "reason": pin["reason"], "command": pin["command"], "evidence": pin["evidence"]}
+        report["unpinned"] = True
     try:
         dependents = uses(host, formula)
     except GameportError as exc:
         return {**report, "reason": exc.message, "evidence": exc.evidence}
     if dependents:
         return {**report, "reason": f"still used by {', '.join(dependents)}", "dependents": dependents}
-    if formula in pinned(host):
+    if pin is None and formula in pinned(host):
         _brew(host, "unpin", formula, change=True)
     result = _brew(host, "uninstall", "--formula", formula, change=True)
     if not result.ok:

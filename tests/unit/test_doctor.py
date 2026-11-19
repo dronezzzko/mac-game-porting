@@ -62,7 +62,8 @@ PULLED_IN = {"winetricks": {"cabextract": "1.12", "p7zip": "17.06"}}
 
 class FakeMac:
     """A Mac set up as the target Mac is: system files in temporary folders, captured probe answers and a
-    Homebrew whose installed formulae, pins and dependents persist across the hosts of one test."""
+    Homebrew whose installed formulae, pins and dependents persist across the hosts of one test (a brew
+    subcommand named in `refused` fails with rc 1)."""
 
     def __init__(self, test: unittest.TestCase) -> None:
         self.dev = make_dir(test, "clt")
@@ -74,6 +75,7 @@ class FakeMac:
         self.installed: dict[str, str] = {}
         self.pinned: set[str] = set()
         self.dependents: dict[str, list[str]] = {}
+        self.refused: set[str] = set()
         for patcher in (
             mock.patch.object(system, "ROSETTA_RUNTIME", self.rosetta_runtime),
             mock.patch.object(system, "GAME_TEST_TOOL", os.path.join(files, "no-game-test-tool")),
@@ -117,6 +119,8 @@ class FakeMac:
             return None
         args, name = argv[1:], argv[-1]
         out = ""
+        if args[:1] and args[0] in self.refused:
+            return 1, b"", f"Error: brew {args[0]} {name} failed\n".encode(), False
         if args == ["--version"]:
             out = "Homebrew 7.0.14\n"
         elif args[:2] == ["list", "--versions"]:

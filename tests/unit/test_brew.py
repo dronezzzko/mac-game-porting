@@ -1,4 +1,5 @@
-"""gameport.brew: adopting Homebrew, installing and pinning winetricks, removal and drift, on FakeHost.
+"""gameport.brew: adopting Homebrew, installing, pinning and unpinning winetricks, removal and drift, on
+FakeHost.
 
 Texts: `brew --version` (spike-09), `brew list --versions` (devtools-18's format; nothing and rc 1 when not
 installed), `brew info --json=v2 winetricks` (plat-09; captured on the target Mac), `brew uses --installed`
@@ -46,6 +47,8 @@ OWNED = {
     "version": "20260125",
 }
 ADOPTED = {**OWNED, "owned": False, "preexisting": True}
+PINNED_OWNED = {**OWNED, "pinned": True}
+UNPIN_COMMAND = "/opt/homebrew/bin/brew unpin winetricks"
 
 
 class BrewCase(SysrootCase):
@@ -243,6 +246,78 @@ class RemoveTest(BrewCase):
         report = brew.remove_formula(host, ADOPTED)
         self.assertFalse(report["removed"])
         self.assertEqual(host.commands(), [])
+
+    def test_the_pin_gameport_made_goes_even_when_the_formula_stays(self) -> None:
+        host = self.brew_host(
+            INSTALLED, PINNED, call("unpin", "winetricks"),
+            call("uses", "--installed", "winetricks", stdout="other-tool\n"),
+        )  # fmt: skip
+        report = brew.remove_formula(host, PINNED_OWNED)
+        self.assertEqual(
+            (report["removed"], report["dependents"], report["unpinned"]), (False, ["other-tool"], True)
+        )
+        self.assertEqual(
+            self.brew_calls(host),
+            [
+                ["list", "--versions", "winetricks"],
+                ["list", "--pinned"],
+                ["unpin", "winetricks"],
+                ["uses", "--installed", "winetricks"],
+            ],
+        )
+
+    def test_removing_a_formula_gameport_pinned_unpins_it_once(self) -> None:
+        host = self.brew_host(
+            INSTALLED, PINNED, call("unpin", "winetricks"), call("uses", "--installed", "winetricks"),
+            call("uninstall", "--formula", "winetricks"),
+        )  # fmt: skip
+        report = brew.remove_formula(host, PINNED_OWNED)
+        self.assertEqual((report["removed"], report["reason"]), (True, "removed"))
+        self.assertEqual(
+            [argv for argv in self.brew_calls(host) if argv[0] in ("unpin", "uninstall")],
+            [["unpin", "winetricks"], ["uninstall", "--formula", "winetricks"]],
+        )
+
+    def test_a_pin_that_will_not_come_off_keeps_the_formula(self) -> None:
+        host = self.brew_host(INSTALLED, PINNED, call("unpin", "winetricks", rc=1, stderr="Error: busy\n"))
+        report = brew.remove_formula(host, PINNED_OWNED)
+        self.assertEqual((report["removed"], report["command"]), (False, UNPIN_COMMAND))
+        self.assertIn("brew unpin winetricks failed (rc 1)", report["reason"])
+        self.assertEqual(
+            [argv[0] for argv in self.brew_calls(host)], ["list", "list", "unpin"], "nothing after the unpin"
+        )
+
+
+class UnpinTest(BrewCase):
+    def test_takes_off_only_the_pin_gameport_made(self) -> None:
+        host = self.brew_host(PINNED, call("unpin", "winetricks"))
+        self.assertEqual(
+            brew.unpin_owned(host, PINNED_OWNED),
+            {"id": "brew:winetricks", "unpinned": True, "reason": "unpinned", "command": None},
+        )
+        self.assertEqual(self.brew_calls(host), [["list", "--pinned"], ["unpin", "winetricks"]])
+        self.assert_brew_env(host)
+        for label, entry, listed in (
+            ("unpinned since", PINNED_OWNED, NOT_PINNED),
+            ("a pin of the user's own", {**OWNED, "pinned": False}, PINNED),
+            ("no pin recorded", OWNED, PINNED),
+            ("adopted", {**ADOPTED, "pinned": True}, PINNED),
+        ):
+            quiet = self.brew_host(listed)
+            self.assertIsNone(brew.unpin_owned(quiet, entry), label)
+            self.assertNotIn("unpin", [argv[0] for argv in self.brew_calls(quiet)], label)
+
+    def test_without_homebrew_there_is_no_pin(self) -> None:
+        host = self.host()
+        self.assertIsNone(brew.unpin_owned(host, PINNED_OWNED))
+        self.assertEqual(host.commands(), [])
+
+    def test_a_failed_unpin_is_reported_with_the_command(self) -> None:
+        host = self.brew_host(PINNED, call("unpin", "winetricks", rc=1, stderr="Error: busy\n"))
+        report = brew.unpin_owned(host, PINNED_OWNED)
+        self.assertEqual((report["unpinned"], report["command"]), (False, UNPIN_COMMAND))
+        self.assertEqual(report["reason"], "brew unpin winetricks failed (rc 1)")
+        self.assertTrue(report["evidence"])
 
     def test_failed_uninstall_is_reported(self) -> None:
         host = self.brew_host(

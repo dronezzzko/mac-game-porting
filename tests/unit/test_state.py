@@ -20,6 +20,20 @@ DF_OUTPUT = (
     "Filesystem   512-blocks      Used  Available Capacity  Mounted on\n"
     "/dev/disk3s5 1942597960 418000120 1468366456    23%    /System/Volumes/Data\n"
 )  # captured on the target Mac with /bin/df -P
+UNINSTALL_README = "gameport was uninstalled on 2026-11-19T10:00:00Z. These were kept here:\n"
+SHA = "a" * 64
+
+
+def put(folder: str, *paths: str) -> str:
+    """Make folder and each path in it: a folder when the path ends with "/", else a small file."""
+    os.makedirs(folder, exist_ok=True)
+    for rel in paths:
+        full = os.path.join(folder, rel)
+        os.makedirs(full if rel.endswith("/") else os.path.dirname(full), exist_ok=True)
+        if not rel.endswith("/"):
+            with open(full, "w", encoding="utf-8") as handle:
+                handle.write(UNINSTALL_README if rel == "README.txt" else "mine\n")
+    return folder
 
 
 def diskutil_plist(**overrides: object) -> str:
@@ -83,14 +97,78 @@ class RootSuitabilityTest(unittest.TestCase):
         self.assertEqual(err.evidence, [os.path.join(game, "Data"), os.path.join(game, "Game.exe")])
         library = os.path.join(self.r.home, "Library")
         self.assert_unsuitable(st.check_root_path, library, self.r.home, REPO_DIR)
-        partial = os.path.join(self.r.base, "partial")
-        for name in ("state", "logs", "bottles"):
-            os.makedirs(os.path.join(partial, name))
-        for name in (".DS_Store", "README.txt"):
-            open(os.path.join(partial, name), "w").close()
+        partial = put(
+            os.path.join(self.r.base, "partial"), "state/", "logs/", "bottles/", ".DS_Store", "README.txt"
+        )
         st.check_root_path(partial, self.r.home, REPO_DIR)
         open(os.path.join(game, "layout.json"), "w").close()
         st.check_root_path(game, self.r.home, REPO_DIR)
+
+    def test_your_files_in_folders_named_like_gameport_ones_are_refused(self) -> None:
+        """SEC-02: the names alone never make a folder gameport's, so setup cannot adopt it and uninstall
+        cannot later delete what is in it."""
+        gaming = put(
+            os.path.join(self.r.base, "Gaming"),
+            "bin/backup.sh",
+            "cache/notes.txt",
+            "logs/2025.txt",
+            "games/My Game/Game.exe",
+            "games/My Game/Saves/slot1.sav",
+        )
+        err = self.assert_unsuitable(st.check_root_path, gaming, self.r.home, REPO_DIR)
+        self.assertIn("not gameport's", err.message)
+        shown = ["bin/backup.sh", "cache/notes.txt", "games/My Game", "logs/2025.txt"]
+        self.assertEqual(err.evidence, [os.path.join(gaming, rel) for rel in shown])
+        for rel, stray in (
+            ("state/notes.txt", "state/notes.txt"),
+            ("state/locks/notes.txt", "state/locks/notes.txt"),
+            ("tmp/draft.txt", "tmp/draft.txt"),
+            ("cache/downloads/movie.mp4", "cache/downloads/movie.mp4"),
+            ("games/demo/Game.exe", "games/demo"),
+            ("bottles/old/notes.txt", "bottles/old"),
+            ("config.json", "config.json"),
+            ("README.md", "README.md"),
+        ):
+            folder = put(os.path.join(self.r.base, "one " + rel.replace("/", " ")), rel)
+            err = self.assert_unsuitable(st.check_root_path, folder, self.r.home, REPO_DIR)
+            self.assertEqual(err.evidence, [os.path.join(folder, stray)], rel)
+        theirs = put(os.path.join(self.r.base, "their readme"))
+        with open(os.path.join(theirs, "README.txt"), "w", encoding="utf-8") as handle:
+            handle.write("My notes about this folder\n")
+        err = self.assert_unsuitable(st.check_root_path, theirs, self.r.home, REPO_DIR)
+        self.assertEqual(err.evidence, [os.path.join(theirs, "README.txt")])
+
+    def test_what_gameport_leaves_in_a_root_is_accepted(self) -> None:
+        for label, paths in (
+            ("empty", ()),
+            (
+                "empty layout folders and Finder's files",
+                ("bin/", "logs/cli/", "tmp/", ".DS_Store", "bin/.DS_Store"),
+            ),
+            ("an interrupted first setup", ("state/locks/global.lock", "state/journal/setup.jsonl")),
+            (
+                "an uninstall that kept a bottle",
+                (
+                    "README.txt",
+                    "bottles/demo/bottle.json",
+                    "bottles/demo/prefix/drive_c/users/crossover/save.dat",
+                    "games/demo/local.json",
+                    "games/demo/recipe.json",
+                    "games/other/recipe.json",
+                    f"cache/downloads/{SHA}",
+                    f"cache/downloads/{SHA}.part",
+                    "crossover-bottles/Steam/cxbottle.conf",
+                ),
+            ),
+        ):
+            folder = put(os.path.join(self.r.base, label), *paths)
+            st.check_root_path(folder, self.r.home, REPO_DIR)
+
+    def test_an_unreadable_folder_is_refused(self) -> None:
+        folder = put(os.path.join(self.r.base, "locked"), "logs/private/")
+        os.chmod(os.path.join(folder, "logs", "private"), 0)
+        err = self.assert_unsuitable(st.check_root_path, folder, self.r.home, REPO_DIR)
+        self.assertIn("cannot be read", err.message)
 
     def test_accepts_spaces_and_non_ascii(self) -> None:
         root = os.path.join(spaced_unicode_dir(self), "My gameport root")

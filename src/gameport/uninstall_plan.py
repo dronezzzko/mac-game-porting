@@ -2,14 +2,17 @@
 out from the manifest and the root without changing anything.
 
 Only what gameport owns goes: the root's own folders, the launchers the manifest records (and only while they
-are unchanged), the D3DMetal shader-cache folders the manifest owns, and with --remove-brew-formulae the
-formulae gameport installed. Bottles hold saved games and stay unless the user deletes them one by one;
-the self-test bottle holds none and goes. Anything the manifest marks owned outside the root that is not a
-launcher or a D3DMetal cache folder is never removed: it is reported as left for the user.
+are unchanged), the D3DMetal shader-cache folders the manifest owns, the pin setup put on a formula it
+installed, and with --remove-brew-formulae the formulae gameport installed. In bin/, cache/ and games/ only
+gameport's own entries go, so a file of the user's there stays. Bottles hold saved games and stay unless the
+user deletes them one by one; the self-test bottle holds none and goes. Anything the manifest marks owned
+outside the root that is not a launcher or a D3DMetal cache folder is never removed: it is reported as left
+for the user.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 from dataclasses import dataclass, field
@@ -19,34 +22,45 @@ from gameport import bottle as bottle_mod
 from gameport import layout, winerun
 from gameport.errors import GameportError
 from gameport.log import redact
-from gameport.state import DEFAULT_LAUNCHER_DIR, ROOT_ENTRIES, default_root, expand_home, valid_id
+from gameport.state import (
+    DEFAULT_LAUNCHER_DIR,
+    FINDER_FILE,
+    ROOT_ENTRIES,
+    UNINSTALL_README,
+    default_root,
+    expand_home,
+    game_record,
+    is_uninstall_readme,
+    valid_id,
+)
 
 REMOVED = {
     "engines": "the engines",
     "runtimes": "the Wine runtimes",
     "gptk": "the imported GPTK copies",
     "helpers": "the Windows test programs",
-    "cache": "the caches and downloads",
-    "bin": "the bin/gameport pointer",
     "tmp": "the staging folder",
     "mnt": "the private mount points",
-    ".DS_Store": "Finder's .DS_Store",
+    FINDER_FILE: "Finder's .DS_Store",
 }
+LAYOUT_JSON = "layout.json"
 LAST = {
     "logs": "the logs",
     "state": "the journals, history, licence records and locks",
     "config.json": "config.json",
     "manifest.json": "the install manifest",
-    "layout.json": "layout.json",
+    LAYOUT_JSON: "layout.json",
 }
-BOTTLES, CROSSOVER_BOTTLES, GAMES, CACHE, DOWNLOADS = (
+BIN, BOTTLES, CROSSOVER_BOTTLES, GAMES, CACHE, DOWNLOADS = (
+    "bin",
     "bottles",
     "crossover-bottles",
     "games",
     "cache",
     "downloads",
 )
-README = "README.txt"
+EMPTIED = {BIN: "the bin folder", CACHE: "the cache folder"}
+README = UNINSTALL_README
 D3DM = "$DARWIN_USER_CACHE_DIR/d3dm/"
 SELFTEST = "selftest"
 CROSSOVER_WHY = "bottles CrossOver ran for gameport; they may hold saved games"
@@ -85,14 +99,18 @@ class Bottle:
 
 @dataclass
 class Plan:
+    """paths, last and emptied map each path to what the plan and the report call it; last ends with
+    layout.json, and emptied lists the folders that go only once nothing is left in them."""
+
     root: str
     bottles: list[Bottle] = field(default_factory=list)
     launchers: list[dict[str, Any]] = field(default_factory=list)
     caches: list[dict[str, Any]] = field(default_factory=list)
     formulae: list[dict[str, Any]] = field(default_factory=list)
     outside: list[dict[str, Any]] = field(default_factory=list)
-    paths: list[str] = field(default_factory=list)
-    last: list[str] = field(default_factory=list)
+    paths: dict[str, str] = field(default_factory=dict)
+    last: dict[str, str] = field(default_factory=dict)
+    emptied: dict[str, str] = field(default_factory=dict)
     games: dict[str, str] = field(default_factory=dict)
     foreign: list[str] = field(default_factory=list)
     readme: list[str] = field(default_factory=list)
@@ -103,7 +121,7 @@ class Plan:
 
     def empty(self) -> bool:
         work = (self.bottles, self.launchers, self.caches, self.formulae, self.outside, self.paths, self.last)
-        return not any(work) and not self.games and not self.default_link and not self.readme
+        return not any(work) and not (self.emptied or self.games or self.default_link or self.readme)
 
 
 def inside(path: str, root: str) -> bool:
@@ -136,19 +154,28 @@ def _bottles(state: Any) -> list[Bottle]:
     return found
 
 
-def _games(root: str) -> dict[str, str]:
-    """game id -> bottle id, from games/<id>/local.json ("bottle"), else the game's own id."""
+def _games(plan: Plan) -> None:
+    """gameport's game records (state.game_record): game id -> bottle id, from games/<id>/local.json
+    ("bottle"), else the game's own id. Anything else in games/ is not gameport's and stays."""
+    root = plan.root
     folder = layout.games_dir(root)
-    found = {}
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+    if not os.path.isdir(folder) or os.path.islink(folder):
+        return
+    for name in sorted(os.listdir(folder)):
+        if name == FINDER_FILE:
+            plan.paths[os.path.join(folder, name)] = REMOVED[FINDER_FILE]
+            continue
+        if not game_record(root, name):
+            plan.foreign.append(os.path.join(GAMES, name))
+            continue
         try:
             with open(layout.game_local(root, name), encoding="utf-8") as handle:
                 local = json.load(handle)
         except (OSError, ValueError):
             local = {}
         bottle_id = local.get("bottle") if isinstance(local, dict) else None
-        found[name] = bottle_id if isinstance(bottle_id, str) and valid_id(bottle_id) else name
-    return found
+        plan.games[name] = bottle_id if isinstance(bottle_id, str) and valid_id(bottle_id) else name
+    plan.emptied[folder] = "the games folder"
 
 
 def _entries(state: Any, plan: Plan) -> None:
@@ -174,24 +201,64 @@ def _d3dm_name(value: str) -> str | None:
     return name if name and "/" not in name and name not in (".", "..") else None
 
 
+def _own_inside(root: str, name: str) -> list[tuple[str, str]]:
+    """(name pattern, what) for gameport's own entries in <root>/bin or <root>/cache, from the paths layout.py
+    (and the modules that write next to them) give them."""
+    from gameport import helpers_build
+
+    if name == BIN:
+        paths = [(layout.tool_pointer(root), "the bin/gameport pointer")]
+    else:
+        licence = layout.gptk_license_text(root, "*")
+        paths = [
+            (layout.downloads_dir(root), "the downloads"),
+            (layout.gst_registry(root, "*"), "the GStreamer registries"),
+            (layout.launcher_cache(root, "*"), "the launcher binary"),
+            (licence, "a GPTK licence text"),
+            (os.path.splitext(licence)[0] + ".rtf", "a GPTK licence text (RTF, from the image)"),
+            (helpers_build.toolchain_dir(root, {"version": "*"}), "the llvm-mingw toolchain"),
+        ]
+    folder = os.path.join(root, name)
+    own = [(os.path.relpath(path, folder).split(os.sep)[0], what) for path, what in paths]
+    return [*own, (FINDER_FILE, REMOVED[FINDER_FILE])]
+
+
+def _inside(plan: Plan, name: str, keep_downloads: bool) -> None:
+    """bin/ and cache/: gameport's own entries go, anything else stays, and the folder goes once empty."""
+    folder = os.path.join(plan.root, name)
+    own = _own_inside(plan.root, name)
+    for child in sorted(os.listdir(folder)):
+        path = os.path.join(folder, child)
+        what = next((what for pattern, what in own if fnmatch.fnmatchcase(child, pattern)), None)
+        if what is None:
+            plan.foreign.append(os.path.join(name, child))
+        elif name == CACHE and child == DOWNLOADS and keep_downloads:
+            plan.downloads = path
+        else:
+            plan.paths[path] = what
+    plan.emptied[folder] = EMPTIED[name]
+
+
 def _root_entries(plan: Plan, keep_downloads: bool) -> None:
     root = plan.root
     names = sorted(os.listdir(root)) if os.path.isdir(root) else []
     for name in names:
         path = os.path.join(root, name)
-        if name == CACHE and keep_downloads and os.path.isdir(os.path.join(path, DOWNLOADS)):
-            plan.downloads = os.path.join(path, DOWNLOADS)
-            plan.paths += [os.path.join(path, n) for n in sorted(os.listdir(path)) if n != DOWNLOADS]
+        if name in EMPTIED and os.path.isdir(path) and not os.path.islink(path):
+            _inside(plan, name, keep_downloads)
         elif name in REMOVED:
-            plan.paths.append(path)
+            plan.paths[path] = REMOVED[name]
         elif name in LAST:
-            plan.last.append(path)
-        elif name.upper().startswith("README"):
+            plan.last[path] = LAST[name]
+        elif name == README and is_uninstall_readme(path):
             plan.readme.append(path)
         elif name == CROSSOVER_BOTTLES:
             plan.crossover_bottles = path
-        elif name not in ROOT_ENTRIES:
+        elif name not in ROOT_ENTRIES or name in EMPTIED:
             plan.foreign.append(name)
+    layout_json = os.path.join(root, LAYOUT_JSON)
+    if layout_json in plan.last:
+        plan.last[layout_json] = plan.last.pop(layout_json)
 
 
 def build(ctx: Any, args: Any) -> Plan:
@@ -199,7 +266,7 @@ def build(ctx: Any, args: Any) -> Plan:
     plan = Plan(state.root)
     if os.path.isdir(state.root):
         plan.bottles = _bottles(state)
-        plan.games = _games(state.root)
+        _games(plan)
         _entries(state, plan)
         _root_entries(plan, bool(args.keep_downloads))
     default = default_root(home)
@@ -226,19 +293,41 @@ def formula_command(entry: dict[str, Any]) -> str:
     return f"{brew.BREW} uninstall --formula {str(entry['id']).partition(':')[2]}"
 
 
+def pin_what(formula: str) -> str:
+    return f"the pin setup put on Homebrew formula {formula}"
+
+
+def _game_records(plan: Plan, args: Any, home: str) -> tuple[list[dict], list[dict]]:
+    """Each game record, removed with its bottle or kept with it (Remover.bottles)."""
+    remove, keep = [], []
+    saves = {found.id for found in plan.bottles if found.holds_saves}
+    for game, bottle_id in sorted(plan.games.items()):
+        path = layout.game_dir(plan.root, game)
+        if bottle_id not in saves:
+            remove.append(item(f"the record of {game}", path, home))
+        elif args.delete_games:
+            remove.append(item(f"the record of {game}, once you confirm {bottle_id}", path, home))
+        else:
+            keep.append(
+                item(f"the record of {game}", path, home, f"it belongs to the kept bottle {bottle_id}")
+            )
+    return remove, keep
+
+
 def describe(ctx: Any, args: Any, plan: Plan) -> dict[str, Any]:
     """The plan as the user sees it: what goes, what stays and why, what stops first, what stays untouched."""
     home, state = ctx.home, ctx.state
     remove, keep = [], []
-    for path in plan.paths + plan.last:
-        name = os.path.basename(path)
-        remove.append(item(REMOVED.get(name) or LAST.get(name) or f"cache/{name}", path, home))
+    for path, what in {**plan.paths, **plan.last}.items():
+        remove.append(item(what, path, home))
     for entry in plan.launchers:
         remove.append(item("launcher (only while unchanged)", entry_path(state, entry), home))
     for entry in plan.caches:
         remove.append(item("D3DMetal shader cache", entry_path(state, entry), home))
     for entry in plan.formulae:
         name = str(entry["id"]).partition(":")[2]
+        if entry.get("pinned"):
+            remove.append(item(pin_what(name), None, home))
         if args.remove_brew_formulae:
             remove.append(item(f"Homebrew formula {name} (only if nothing else uses it)", None, home))
         else:
@@ -260,6 +349,9 @@ def describe(ctx: Any, args: Any, plan: Plan) -> dict[str, Any]:
                     "its saved games are inside; --delete-games deletes it",
                 )
             )
+    records = _game_records(plan, args, home)
+    remove += records[0]
+    keep += records[1]
     if plan.downloads:
         keep.append(item("downloads", plan.downloads, home, "--keep-downloads"))
     if plan.crossover_bottles:

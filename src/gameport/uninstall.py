@@ -8,10 +8,11 @@ what gameport owns, every deletion through host.remove (links are removed, never
 3. Running bottles are stopped cleanly (a game with WM_CLOSE first, Steam with `steam.exe -shutdown`); one
    that keeps running is BOTTLE_BUSY (92). The plan is then worked out again, because stopping a game
    records the D3DMetal cache folders its run made.
-4. Removal: confirmed bottles, unchanged launchers, owned D3DMetal cache folders, owned formulae (only with
-   --remove-brew-formulae and only while nothing else uses them), then the root's own folders. Kept bottles
-   stay in bottles/ with their games/<id> records and a README. What cannot be removed is listed:
-   UNINSTALL_INCOMPLETE (95), with the manifest and logs kept so a rerun can finish.
+4. Removal: confirmed bottles, unchanged launchers, owned D3DMetal cache folders, the pin setup put on an
+   owned formula, owned formulae (only with --remove-brew-formulae and only while nothing else uses them),
+   then the root's own entries, layout.json last. Kept bottles stay in bottles/ with their games/<id> records
+   and a README. What cannot be removed is listed: UNINSTALL_INCOMPLETE (95), with layout.json, and the
+   manifest and logs unless they are what failed, kept so a rerun can finish.
 
 `./setup --uninstall` runs this command with the same options.
 """
@@ -27,7 +28,7 @@ from gameport import brew, gptk_mount, layout, uninstall_plan, winerun
 from gameport import setup_peers as peers
 from gameport.errors import GameportError
 from gameport.log import redact, utc_iso
-from gameport.state import unlink_default_root
+from gameport.state import UNINSTALL_README_START, unlink_default_root
 from gameport.uninstall_plan import Plan, item
 
 WORD = "uninstall"
@@ -179,9 +180,6 @@ class Remover:
                 )
             else:
                 self.remove(f"the record of {game}", path)
-        games = layout.games_dir(self.state.root)
-        if os.path.isdir(games) and not os.listdir(games):
-            self.remove("the games folder", games)
 
     def outside(self) -> None:
         state = self.state
@@ -218,14 +216,27 @@ class Remover:
             why = "gameport removes only launchers and D3DMetal caches outside its root; remove it yourself"
             self.left.append(item(f"{entry.get('kind')} {entry.get('id')}", path, self.home, why))
 
+    def record_pin(self, formula: str, report: dict[str, Any] | None) -> None:
+        if report is None:
+            return
+        what = uninstall_plan.pin_what(formula)
+        if report["unpinned"]:
+            self.removed.append(item(what, None, self.home))
+        else:
+            self.left.append(item(what, None, self.home, report["reason"], report["command"]))
+
     def formulae(self) -> None:
         for entry in self.plan.formulae:
-            name = f"Homebrew formula {str(entry['id']).partition(':')[2]}"
+            formula = str(entry["id"]).partition(":")[2]
+            name = f"Homebrew formula {formula}"
             if not self.args.remove_brew_formulae:
+                self.record_pin(formula, brew.unpin_owned(self.host, entry))
                 why = "add --remove-brew-formulae to remove it, if nothing else uses it"
                 self.kept.append(item(name, None, self.home, why, uninstall_plan.formula_command(entry)))
                 continue
             report = brew.remove_formula(self.host, entry)
+            if report.get("unpinned"):
+                self.removed.append(item(uninstall_plan.pin_what(formula), None, self.home))
             if report["removed"]:
                 self.removed.append(item(name, None, self.home, report.get("reason")))
                 self.gone_ids.add(entry["id"])
@@ -234,9 +245,11 @@ class Remover:
 
     def root_paths(self) -> None:
         self.warnings += gptk_mount.detach_stale(self.host, self.state.root)
-        for path in self.plan.paths:
-            name = os.path.basename(path)
-            self.remove(uninstall_plan.REMOVED.get(name) or f"cache/{name}", path)
+        for path, what in self.plan.paths.items():
+            self.remove(what, path)
+        for folder, what in self.plan.emptied.items():
+            if os.path.isdir(folder) and not os.path.islink(folder) and not os.listdir(folder):
+                self.remove(what, folder)
         for path in self.plan.readme:
             self.remove("the earlier README", path)
         if self.plan.downloads:
@@ -269,7 +282,7 @@ class Remover:
             manifest.save()
 
     def readme_text(self) -> str:
-        lines = [f"gameport was uninstalled on {utc_iso()}. These were kept here:", ""]
+        lines = [f"{UNINSTALL_README_START}{utc_iso()}. These were kept here:", ""]
         lines += [
             f"  {entry['what']}: {entry['path'] or ''} ({entry['why']})"
             for entry in self.kept
@@ -284,12 +297,18 @@ class Remover:
         return "\n".join(lines) + "\n"
 
     def finish_root(self) -> str | None:
-        """Nothing is left: the state goes too; a root that keeps things gets a README, an empty one goes."""
+        """Nothing is left: the state goes too, layout.json last and only once the rest is gone, so a root
+        that still holds some of it stays gameport's for a rerun. A root that keeps things gets a README
+        (never in place of a README.txt of the user's: gameport's earlier one is gone by now); an empty one
+        goes."""
         root = self.state.root
-        for path in self.plan.last:
-            self.remove(uninstall_plan.LAST[os.path.basename(path)], path)
+        for path, what in self.plan.last.items():
+            if self.left and os.path.basename(path) == uninstall_plan.LAYOUT_JSON:
+                return None
+            self.remove(what, path)
         if os.path.isdir(root) and os.listdir(root):
-            return self.host.write_text(os.path.join(root, uninstall_plan.README), self.readme_text())
+            readme = os.path.join(root, uninstall_plan.README)
+            return None if os.path.lexists(readme) else self.host.write_text(readme, self.readme_text())
         if os.path.isdir(root) and not self.remove("the gameport root", root):
             return None
         link = self.plan.default_link

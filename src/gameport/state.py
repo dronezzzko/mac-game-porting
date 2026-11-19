@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import itertools
 import json
 import os
 import plistlib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
-from gameport import __version__
+from gameport import __version__, layout
 from gameport.errors import REPO_DIR, GameportError
 from gameport.log import redact, utc_iso
 
@@ -27,6 +28,14 @@ ROOT_ENTRIES = frozenset(
     ("layout.json", "config.json", "manifest.json", "bin", "state", "cache", "helpers", "runtimes", "gptk",
      "engines", "bottles", "games", "logs", "mnt", "tmp", "crossover-bottles", ".DS_Store")
 )  # fmt: skip
+FINDER_FILE = ".DS_Store"
+UNINSTALL_README = "README.txt"
+UNINSTALL_README_START = "gameport was uninstalled on "
+LEFT_FILES = {
+    "state": re.compile(r"locks/[^/]+\.lock|journal/[^/]+\.jsonl"),
+    "cache": re.compile(r"downloads/[0-9a-f]{64}(\.part)?"),
+}
+SHOWN_STRAYS = 5
 LOCAL_FILESYSTEMS = ("apfs", "hfs")
 DF = "/bin/df"
 DISKUTIL = "/usr/sbin/diskutil"
@@ -88,16 +97,82 @@ def _unsuitable(message: str, evidence: Any = None) -> GameportError:
     return GameportError("ROOT_UNSUITABLE", message, evidence=evidence)
 
 
-def foreign_entries(path: str) -> list[str]:
-    """Top-level names of an existing folder that the DESIGN 4.2 layout does not use (4.5 keeps a README)."""
-    return sorted(n for n in os.listdir(path) if n not in ROOT_ENTRIES and not n.upper().startswith("README"))
+def is_uninstall_readme(path: str) -> bool:
+    """The README.txt that uninstall writes into a root that keeps bottles (DESIGN 4.5), told by its start."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read(len(UNINSTALL_README_START)) == UNINSTALL_README_START
+    except (OSError, ValueError):
+        return False
+
+
+def _record(folder: str, name: str, *files: str) -> bool:
+    if not valid_id(name) or os.path.islink(folder) or not os.path.isdir(folder):
+        return False
+    return any(os.path.isfile(path) and not os.path.islink(path) for path in files)
+
+
+def game_record(root: str, name: str) -> bool:
+    """games/<name> is gameport's record of a game: a valid id naming a folder that holds its recipe.json or
+    local.json."""
+    files = (layout.game_recipe(root, name), layout.game_local(root, name))
+    return _record(layout.game_dir(root, name), name, *files)
+
+
+def bottle_record(root: str, name: str) -> bool:
+    """bottles/<name> is a gameport bottle: a valid id naming a folder that holds its bottle.json."""
+    return _record(layout.bottle_dir(root, name), name, layout.bottle_json(root, name))
+
+
+RECORDS: dict[str, Callable[[str, str], bool]] = {"bottles": bottle_record, "games": game_record}
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _files(folder: str) -> Iterator[str]:
+    """Every entry below folder that is not a folder (links included, never followed), less Finder's files."""
+    for dirpath, dirnames, filenames in os.walk(folder, onerror=_raise):
+        dirnames.sort()
+        links = [name for name in dirnames if os.path.islink(os.path.join(dirpath, name))]
+        for name in sorted(filenames + links):
+            if name != FINDER_FILE:
+                yield os.path.join(dirpath, name)
+
+
+def stray_entries(path: str) -> Iterator[str]:
+    """What an existing folder without layout.json holds that gameport itself never leaves in a root, as paths
+    relative to it. gameport leaves empty folders of the DESIGN 4.2 layout, Finder's .DS_Store, an interrupted
+    first setup's lock and journal files under state/, and what an uninstall that kept bottles leaves (4.5):
+    its README.txt, bottles/<id> and games/<id> records, cache/downloads and crossover-bottles."""
+    for name in sorted(os.listdir(path)):
+        full = os.path.join(path, name)
+        readme = name == UNINSTALL_README and is_uninstall_readme(full)
+        if readme or name in (FINDER_FILE, "crossover-bottles"):
+            continue
+        if name not in ROOT_ENTRIES or os.path.islink(full) or not os.path.isdir(full):
+            yield name
+        elif name in RECORDS:
+            for child in sorted(os.listdir(full)):
+                if child != FINDER_FILE and not RECORDS[name](path, child):
+                    yield os.path.join(name, child)
+        else:
+            left = LEFT_FILES.get(name)
+            for found in _files(full):
+                inside = os.path.relpath(found, full)
+                if left is None or not left.fullmatch(inside):
+                    yield os.path.join(name, inside)
 
 
 def check_root_path(path: str, home: str, repo: str = REPO_DIR) -> None:
     """The DESIGN 4.1 rules that need no volume probe; raises ROOT_UNSUITABLE (45).
 
     The write guard trusts the whole root, so the root may not hold the home folder, and an existing folder
-    without layout.json must hold nothing but gameport's own entries (not a game folder or ~/Library).
+    without layout.json must hold nothing but what gameport itself leaves in a root (stray_entries): not a
+    game folder, not ~/Library, and not a folder of the user's whose names happen to match gameport's.
     """
     shown = redact(path, home)
     if any(ch in path for ch in REFUSED_ROOT_CHARS):
@@ -117,13 +192,13 @@ def check_root_path(path: str, home: str, repo: str = REPO_DIR) -> None:
         raise _unsuitable(f"{shown} exists and is not a folder")
     if os.path.isdir(path) and not os.path.isfile(os.path.join(path, "layout.json")):
         try:
-            foreign = foreign_entries(path)
+            stray = list(itertools.islice(stray_entries(path), SHOWN_STRAYS))
         except OSError as exc:
             raise _unsuitable(f"{shown} cannot be read: {exc.strerror}") from exc
-        if foreign:
+        if stray:
             raise _unsuitable(
                 f"{shown} already holds files that are not gameport's: choose a new or empty folder",
-                evidence=[redact(os.path.join(path, name), home) for name in foreign[:5]],
+                evidence=[redact(os.path.join(path, name), home) for name in stray],
             )
 
 

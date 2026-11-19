@@ -23,13 +23,14 @@ from tests.unit.bottlekit import GPTK, GPTK_ENGINE, HOST_ENV, NONE_ENGINE, RUNTI
 from tests.unit.test_doctor import FakeMac
 from tests.unit.test_store_steam import TASKS
 
-from gameport import bottle, brew, cli, layout, runlogs, state
+from gameport import bottle, brew, cli, helpers_build, layout, runlogs, state
 from gameport import store_steam_client as steam_client
 from gameport.state import State
 
 APP = "Demo Game.app"
 OWNED_CACHE = "Demo Game.exe"
 STORE = "store-steam"
+PIN = "the pin setup put on Homebrew formula winetricks"
 
 
 class Tty(io.StringIO):
@@ -45,6 +46,14 @@ class UninstallHost(WineHost):
         super().__init__(scenarios, **kwargs)
         self.mac = mac
         self.steam: set[str] = set()
+        self.refused: set[str] = set()
+
+    def remove(self, path: str) -> bool:
+        """Host.remove, except that removing a path in `refused` fails with EPERM, as macOS does for a
+        protected folder."""
+        if os.path.abspath(path) in self.refused:
+            raise PermissionError(1, "Operation not permitted", path)
+        return super().remove(path)
 
     def _steam(self, argv: list[str], env: dict) -> tuple[int, bytes, bytes, bool] | None:
         name, prefix = os.path.basename(argv[0]), os.path.realpath(env.get("WINEPREFIX", "/"))
@@ -98,6 +107,7 @@ class UninstallCase(unittest.TestCase):
         self.changed_launcher = False
         self.cache_at_stop: str | None = None
         self.steam: set[str] = set()
+        self.refused: set[str] = set()
         launcher = types.ModuleType("gameport.launcher")
         launcher.remove_owned = self.remove_owned  # type: ignore[attr-defined]
         launch = types.ModuleType("gameport.launch")
@@ -134,6 +144,7 @@ class UninstallCase(unittest.TestCase):
                 "owned": True,
                 "preexisting": False,
                 "version": "20260125",
+                "pinned": True,
             },
             {
                 "id": f"runtime:{RUNTIME}",
@@ -194,6 +205,7 @@ class UninstallCase(unittest.TestCase):
         host.running = self.world.host.running
         host.registry = self.world.host.registry
         host.steam = self.steam
+        host.refused = self.refused
         self.hosts.append(host)
         return host
 
@@ -244,9 +256,11 @@ class OwnedOnlyTest(UninstallCase):
         self.assertEqual(code, 0)
         plan = env["data"]["plan"]
         self.assertIn("the Wine runtimes", [item["what"] for item in plan["remove"]])
+        self.assertIn(PIN, [item["what"] for item in plan["remove"]])
         self.assertIn("bottle demo", [item["what"] for item in plan["keep"]])
         self.assertIn("Homebrew itself", [item["what"] for item in plan["never_touched"]])
         self.assertEqual(self.everything(), before, "a dry run changes nothing")
+        self.assertEqual(self.brew_changes(), [], "a dry run unpins nothing")
         code, env = self.run_cli("uninstall", "--confirm", "uninstall")
         self.assertEqual((code, env["name"]), (0, "OK"), env)
         self.assertEqual(sorted(os.listdir(self.root)), ["README.txt", "bottles", "games"])
@@ -258,7 +272,13 @@ class OwnedOnlyTest(UninstallCase):
         self.assertFalse(os.path.lexists(os.path.join(self.home, "Applications", "Gameport")))
         self.assertFalse(os.path.exists(os.path.dirname(self.owned_cache)), "the owned D3DMetal cache goes")
         self.assertTrue(os.path.isfile(self.other_cache), "an entry gameport does not own stays")
-        self.assertEqual(self.brew_changes(), [], "no formula is removed without --remove-brew-formulae")
+        self.assertEqual(
+            self.brew_changes(),
+            [[self.mac.brew, "unpin", "winetricks"]],
+            "no formula is removed without --remove-brew-formulae; only the pin setup put on it goes",
+        )
+        self.assertEqual((self.mac.pinned, self.mac.installed.get("winetricks")), (set(), "20260125"))
+        self.assertIn(PIN, [item["what"] for item in env["data"]["removed"]])
         kept = {item["what"]: item for item in env["data"]["kept"]}
         self.assertEqual(
             kept["Homebrew formula winetricks"]["command"], f"{self.mac.brew} uninstall --formula winetricks"
@@ -277,7 +297,13 @@ class OwnedOnlyTest(UninstallCase):
         code, env = self.run_cli("uninstall", "--confirm", "uninstall", "--remove-brew-formulae")
         self.assertEqual((code, env["name"]), (95, "UNINSTALL_INCOMPLETE"), env)
         self.assertIn("still used by some-other-formula", " ".join(env["data"]["evidence"]))
-        self.assertEqual(self.brew_changes(), [])
+        self.assertEqual(
+            self.brew_changes(),
+            [[self.mac.brew, "unpin", "winetricks"]],
+            "the pin setup put on it goes, although the formula stays",
+        )
+        self.assertNotIn("winetricks", self.mac.pinned)
+        self.assertIn(PIN, [item["what"] for item in env["data"]["removed"]])
         self.assertTrue(
             os.path.isfile(os.path.join(self.root, "layout.json")), "the record stays for a rerun"
         )
@@ -320,6 +346,32 @@ class OwnedOnlyTest(UninstallCase):
         for name in ("winetricks", "cabextract", "p7zip"):
             self.assertNotIn(name, self.mac.installed)
 
+    def test_a_pin_that_cannot_be_removed_is_left(self) -> None:
+        self.mac.refused.add("unpin")
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual((code, env["name"]), (95, "UNINSTALL_INCOMPLETE"), env)
+        left = {item["what"]: item for item in env["data"]["left"]}
+        self.assertEqual(sorted(left), [PIN])
+        self.assertEqual(left[PIN]["command"], f"{self.mac.brew} unpin winetricks")
+        self.assertIn("rc 1", left[PIN]["why"])
+        self.assertEqual(self.mac.pinned, {"winetricks"})
+        remaining = State(self.root, self.world.host, home=self.home).manifest()
+        self.assertIsNotNone(remaining.find("brew:winetricks"), "the record stays for a rerun")
+        self.mac.refused.clear()
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(self.mac.pinned, set())
+
+    def test_a_pin_gameport_did_not_make_stays(self) -> None:
+        manifest = self.world.state.manifest()
+        manifest.add_entry({**manifest.find("brew:winetricks"), "pinned": False})
+        code, env = self.run_cli("uninstall", "--dry-run")
+        self.assertNotIn(PIN, [item["what"] for item in env["data"]["plan"]["remove"]])
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(self.brew_changes(), [])
+        self.assertEqual(self.mac.pinned, {"winetricks"}, "a pin of your own stays")
+
     def test_adopted_formulae_and_homebrew_are_never_removed(self) -> None:
         manifest = self.world.state.manifest()
         manifest.add_entry({**manifest.find("brew:winetricks"), "owned": False, "preexisting": True})
@@ -334,6 +386,80 @@ class OwnedOnlyTest(UninstallCase):
         self.assertTrue(os.path.isfile(self.download))
         self.assertEqual(os.listdir(os.path.join(self.root, "cache")), ["downloads"])
         self.assertIn("downloads", [item["what"] for item in env["data"]["kept"]])
+
+
+class OwnershipTest(UninstallCase):
+    """SEC-02: in bin/, cache/ and games/ only gameport's own entries go; the plan names every game record."""
+
+    def populate(self) -> None:
+        super().populate()
+        root = self.root
+        self.mine = [
+            write(os.path.join(root, "README.md"), b"my readme\n"),
+            write(os.path.join(root, "bin", "backup.sh"), b"#!/bin/sh\necho mine\n"),
+            write(os.path.join(root, "cache", "notes.txt"), b"my notes\n"),
+            write(os.path.join(root, "games", "Desperados Copy", "Game.exe"), b"MZ my own copy"),
+            write(os.path.join(root, "games", "old-saves", "slot1.sav"), b"save"),
+        ]
+        self.theirs = [
+            os.path.join(root, *parts)
+            for parts in (
+                ("README.md",),
+                ("bin", "backup.sh"),
+                ("cache", "notes.txt"),
+                ("games", "Desperados Copy"),
+                ("games", "old-saves"),
+            )
+        ]
+        toolchain = helpers_build.toolchain_dir(root, {"version": "20261117"})
+        self.own = [
+            write(layout.gst_registry(root, GPTK_ENGINE), b"registry"),
+            write(layout.launcher_cache(root, "c" * 64), b"launcher"),
+            write(os.path.join(toolchain, "bin", "clang"), b"clang"),
+            write(layout.gptk_license_text(root, "b" * 64), b"licence"),
+        ]
+        write(layout.game_recipe(root, "old-game"), b"{}")
+
+    def test_only_gameport_entries_go_and_the_plan_names_every_game_record(self) -> None:
+        code, env = self.run_cli("uninstall", "--dry-run")
+        self.assertEqual(code, 0, env)
+        plan = env["data"]["plan"]
+        removes = {item["what"]: item["path"] for item in plan["remove"]}
+        self.assertEqual(removes["the record of old-game"], layout.game_dir(self.root, "old-game"))
+        self.assertEqual(removes["the bin/gameport pointer"], layout.tool_pointer(self.root))
+        keeps = [(item["what"], item["path"]) for item in plan["keep"]]
+        self.assertIn(("the record of demo", layout.game_dir(self.root, "demo")), keeps)
+        for path in self.theirs:
+            self.assertIn(("not gameport's", path), keeps)
+        code, env = self.run_cli("uninstall", "--delete-games", "--dry-run")
+        removes = {item["what"]: item["path"] for item in env["data"]["plan"]["remove"]}
+        self.assertEqual(
+            removes["the record of demo, once you confirm demo"], layout.game_dir(self.root, "demo")
+        )
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        for path in self.mine:
+            self.assertTrue(os.path.isfile(path), path)
+        for path in self.own:
+            self.assertFalse(os.path.lexists(path), path)
+        self.assertEqual(os.listdir(os.path.join(self.root, "bin")), ["backup.sh"])
+        self.assertEqual(os.listdir(os.path.join(self.root, "cache")), ["notes.txt"])
+        self.assertEqual(
+            sorted(os.listdir(layout.games_dir(self.root))), ["Desperados Copy", "demo", "old-saves"]
+        )
+        with open(os.path.join(self.root, "README.txt"), encoding="utf-8") as handle:
+            readme = handle.read()
+        for path in self.theirs:
+            self.assertIn(path, readme)
+
+    def test_a_readme_txt_of_yours_is_never_replaced(self) -> None:
+        theirs = write(os.path.join(self.root, "README.txt"), b"my notes\n")
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertIn(("not gameport's", theirs), [(i["what"], i["path"]) for i in env["data"]["kept"]])
+        with open(theirs, "rb") as handle:
+            self.assertEqual(handle.read(), b"my notes\n")
+        self.assertIsNone(env["data"]["readme"])
 
 
 class BottlesTest(UninstallCase):
@@ -436,6 +562,17 @@ class LeftTest(UninstallCase):
         os.rmdir(outside)
         code, env = self.run_cli("uninstall", "--confirm", "uninstall")
         self.assertEqual(code, 0, env)
+
+    def test_layout_json_goes_last_so_a_rerun_still_finds_the_root(self) -> None:
+        self.refused.add(os.path.join(self.root, "logs"))
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual((code, env["name"]), (95, "UNINSTALL_INCOMPLETE"), env)
+        self.assertEqual([item["what"] for item in env["data"]["left"]], ["the logs"])
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "layout.json")), "the root stays gameport's")
+        self.refused.clear()
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(sorted(os.listdir(self.root)), ["README.txt", "bottles", "games"])
 
     def test_lock_held(self) -> None:
         with self.world.state.global_lock("gameport setup"):
