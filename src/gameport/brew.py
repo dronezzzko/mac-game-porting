@@ -1,7 +1,8 @@
-"""Homebrew (DESIGN.md 3.1, 4.4, 4.5): adopt /opt/homebrew/bin/brew, install the homebrew/core formulae gameport
-needs (winetricks, D16), pin the ones gameport installed so their versions stay fixed (plat-09), and remove
-only those, only when no other installed formula uses them. Uninstall takes gameport's pin off again even when
-the formula stays, because `brew upgrade` skips a pinned formula and `brew uninstall` refuses one (build-125).
+"""Homebrew (DESIGN.md 3.1, 4.4, 4.5): adopt /opt/homebrew/bin/brew, install the homebrew/core formulae
+gameport needs (winetricks, D16), pin the ones gameport installed so their versions stay fixed (plat-09), and
+remove only those, only when no other installed formula uses them. Uninstall takes gameport's pin off again
+even when the formula stays, because `brew upgrade` skips a pinned formula and `brew uninstall` refuses one
+(build-125).
 
 Every brew call gets HOMEBREW_NO_AUTO_UPDATE=1, HOMEBREW_NO_INSTALL_UPGRADE=1 and HOMEBREW_NO_ANALYTICS=1
 (plat-08, plat-54, judge-18), and HOMEBREW_NO_AUTOREMOVE=1: without it `brew uninstall` also removes every
