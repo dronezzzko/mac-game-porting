@@ -1,8 +1,9 @@
-"""Snapshots of a prefix (newest 3 kept, failures leave the prefix as it was) and the placement store's
-recovery."""
+"""Snapshots of a prefix (newest 3 kept besides every pre-undo and pre-restore one, failures leave the prefix
+as it was) and the placement store's recovery."""
 
 from __future__ import annotations
 
+import io
 import itertools
 import os
 import unittest
@@ -14,6 +15,7 @@ from tests.unit.bottlekit import GPTK_ENGINE, World, make_engine
 from gameport import changes, layout, placements, snapshots
 from gameport.errors import GameportError
 from gameport.host import CP
+from gameport.ui import UI
 
 
 class SnapshotTest(unittest.TestCase):
@@ -40,6 +42,24 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(self.take("manual", "20261116T000000Z"), "20261116T000000Z-manual-2")
         with self.assertRaises(ValueError):
             self.take("Bad Reason", "20261117T000000Z")
+
+    def test_pre_undo_and_pre_restore_snapshots_are_never_pruned(self) -> None:
+        """They hold the prefix an undo or a restore replaced, saved games included (SEC-03), and do not count
+        towards the newest 3."""
+        kept = [
+            self.take("pre-undo", "20261110T000000Z"),
+            self.take("pre-restore", "20261111T000000Z"),
+            self.take("pre-undo", "20261111T000000Z"),
+        ]
+        self.assertEqual(kept[2], "20261111T000000Z-pre-undo")
+        self.assertEqual(self.take("pre-undo", "20261111T000000Z"), "20261111T000000Z-pre-undo-2")
+        kept.append("20261111T000000Z-pre-undo-2")
+        others = [self.take(reason, f"2026111{i}T000000Z") for i, reason in enumerate(("manual",) * 3, 2)]
+        others += [self.take("pre-deps", "20261115T000000Z"), self.take("pre-switch", "20261116T000000Z")]
+        self.assertEqual(snapshots.names(self.w.root, "demo"), sorted([*kept, *others[2:]]))
+        self.assertEqual(snapshots.prune(self.w.state, "demo"), [])
+        self.assertEqual(snapshots.prune(self.w.state, "demo", keep=1), others[2:4])
+        self.assertEqual(snapshots.names(self.w.root, "demo"), sorted([*kept, others[4]]))
 
     def test_a_full_disk_leaves_no_partial_snapshot(self) -> None:
         self.w.host.add([CP], rc=1, stderr="cp: write error: No space left on device", times=1)
@@ -75,19 +95,20 @@ class RestoreRecordTest(unittest.TestCase):
     def setUp(self) -> None:
         self.w = World(self)
         self.w.bottle()
+        self.w.ctx.ui = UI(stdout=io.StringIO(), stderr=io.StringIO())
         clock = (f"20261120T0000{second:02d}Z" for second in itertools.count())
         stamps = mock.patch.object(snapshots, "utc_stamp", side_effect=lambda: next(clock))
         stamps.start()
         self.addCleanup(stamps.stop)
 
-    def test_undo_of_a_switch_after_two_snapshots_restores_the_engine(self) -> None:
+    def test_undo_of_a_switch_after_three_snapshots_restores_the_engine(self) -> None:
         switched = changes.switch_engine(
             self.w.ctx, "demo", make_engine(self.w.root, "winecx-gptk-4.8.1+none")
         )
         changes.keep_pending(self.w.ctx, "demo")
-        changes.snapshot(self.w.ctx, "demo")
-        changes.snapshot(self.w.ctx, "demo")
-        changes.undo_last(self.w.ctx, "demo")
+        for _ in range(3):
+            changes.snapshot(self.w.ctx, "demo")
+        changes.undo_last(self.w.ctx, "demo", confirm=["demo"])
         self.assertEqual(self.w.record()["engine"], GPTK_ENGINE)
         self.assertNotIn(switched["snapshot"], snapshots.names(self.w.root, "demo"), "pruned after use")
 
@@ -96,7 +117,7 @@ class RestoreRecordTest(unittest.TestCase):
             self.w.ctx, "demo", make_engine(self.w.root, "winecx-gptk-4.8.1+none")
         )
         os.remove(snapshots.folder(self.w.root, "demo", switched["snapshot"]) + snapshots.SIDECAR)
-        changes.undo_last(self.w.ctx, "demo")
+        changes.undo_last(self.w.ctx, "demo", confirm=["demo"])
         self.assertEqual(self.w.record()["engine"], GPTK_ENGINE)
 
     def test_restoring_an_old_snapshot_brings_back_its_settings(self) -> None:

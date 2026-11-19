@@ -172,7 +172,7 @@ class DepsTest(unittest.TestCase):
         with open(result["log"], encoding="utf-8") as handle:
             self.assertIn("rc 0", handle.read())
         self.assertTrue(os.path.isfile(self.fonts))
-        changes.undo_last(ctx, "my-game")
+        changes.undo_last(ctx, "my-game", confirm=["my-game"])
         self.assertFalse(os.path.exists(self.fonts), "undo restored the pre-deps snapshot")
         self.assertEqual(ledger.changes(ctx.state, "my-game")[-1]["result"], "undone")
 
@@ -224,7 +224,7 @@ class DepsTest(unittest.TestCase):
         self.assertEqual(err.next_step["command"], "gameport game undo my-game")
         self.assertNotIn("restored", err.data)
         self.assertEqual(ledger.pending(ctx.state, "my-game")["key"], "corefonts")
-        changes.undo_last(ctx, "my-game")
+        changes.undo_last(ctx, "my-game", confirm=["my-game"])
         self.assertFalse(os.path.exists(self.fonts), "game undo restored the pre-deps snapshot")
 
     def test_never_and_unknown_verbs_are_refused(self) -> None:

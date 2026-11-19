@@ -2,7 +2,8 @@
 keep verdict, engine switches and rollbacks, snapshots and restores, and port's baseline. Each change goes
 into the ledger with its undo steps before it is applied; the registry values and placed files are then
 reconciled with what the bottle's settings mean on its engine. A change needs the bottle stopped (92) and no
-change pending (94). Port's baseline is in baseline.py."""
+change pending (94). An undo that restores a snapshot takes the saved games back with the whole prefix, so it
+needs a typed confirmation (20). Port's baseline is in baseline.py."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from typing import Any, Callable
 
 from gameport import bottle, effects, layout, ledger, placements, registry, settings, snapshots, winerun
 from gameport.errors import GameportError
+from gameport.log import redact
 
 UndoHandler = Callable[[Any, str, dict, dict], None]
 ENGINE_PARTS = ("runtime", "gptk")
@@ -188,8 +190,9 @@ def switch_engine(ctx: Any, bottle_id: str, eid: str, *, reason: str | None = No
 
 
 def rollback_engine(ctx: Any, bottle_id: str, part: str) -> dict[str, Any]:
-    """Back to the bottle's previous runtime or GPTK build: undo of that switch when it is the newest change,
-    otherwise a new switch; NOTHING_TO_UNDO (96) when no earlier switch changed that part."""
+    """Back to the bottle's previous runtime or GPTK build: undo of that switch when it is the newest change
+    (with undo_last's typed confirmation when it restores the snapshot), otherwise a new switch;
+    NOTHING_TO_UNDO (96) when no earlier switch changed that part."""
     if part not in ENGINE_PARTS:
         raise ValueError(f"part must be one of {ENGINE_PARTS}")
     state = ctx.state
@@ -215,9 +218,8 @@ def rollback_engine(ctx: Any, bottle_id: str, part: str) -> dict[str, Any]:
     )
 
 
-def _restore_snapshot(ctx: Any, bottle_id: str, record: dict[str, Any], name: str, reason: str) -> dict:
+def _restore_snapshot(ctx: Any, bottle_id: str, record: dict[str, Any], name: str, keep: str) -> dict:
     state = ctx.state
-    keep = snapshots.new_name(state.root, bottle_id, reason)
     side = snapshots.restore(state, bottle_id, name, record, keep_current_as=keep)
     restored = dict(record)
     restored.update({key: side[key] for key in snapshots.RECORD_KEYS if key in side})
@@ -225,9 +227,51 @@ def _restore_snapshot(ctx: Any, bottle_id: str, record: dict[str, Any], name: st
     return restored
 
 
+def _restores(step: dict[str, Any]) -> bool:
+    """An undo step that puts the whole prefix back from a snapshot, saved games included."""
+    if step.get("op") == "engine":
+        return bool(step.get("restore") and step.get("snapshot"))
+    return step.get("op") == "snapshot"
+
+
+def _confirm_restore(
+    ctx: Any, bottle_id: str, entry: dict[str, Any], confirm: list[str] | None
+) -> str | None:
+    """The name of the pre-undo snapshot that keeps the prefix an undo of `entry` replaces, once the bottle's
+    id was typed at a terminal or is in `confirm` (NEEDS_CONFIRMATION, 20, otherwise); None when no undo step
+    restores a snapshot, so nothing needs confirming."""
+    state = ctx.state
+    names = [step.get("snapshot") or step.get("name") for step in entry["undo"] if _restores(step)]
+    if not names:
+        return None
+    if len(names) > 1:
+        raise GameportError(
+            "STATE_INVALID", f"the ledger of {bottle_id} has a change with {len(names)} snapshots to restore"
+        )
+    keep = snapshots.new_name(state.root, bottle_id, "pre-undo")
+    question = (
+        f"Undo {ledger.describe(entry)}? The bottle {bottle_id} goes back to the snapshot {names[0]}, taken "
+        f"before that change at {entry.get('at')}: saved games and other progress since then roll back. The "
+        f"bottle as it is now is kept as the snapshot {keep} (`gameport game restore {bottle_id} {keep}` "
+        "brings it back)."
+    )
+    step = {
+        "text": f"Run it in Terminal and type {bottle_id}, or type `--confirm {bottle_id}` yourself.",
+        "command": f"gameport game undo {bottle_id} --confirm {bottle_id}",
+    }
+    shown = [redact(snapshots.folder(state.root, bottle_id, name), state.home) for name in (names[0], keep)]
+    evidence = [f"restores {shown[0]}", f"keeps the bottle as it is now in {shown[1]}"]
+    if not ctx.ui.confirm_word(bottle_id, question, confirmed=confirm, next_step=step, evidence=evidence):
+        raise GameportError(
+            "NEEDS_CONFIRMATION", f"{bottle_id} was not typed: nothing was undone", next_step=step
+        )
+    return keep
+
+
 def _undo_step(
-    ctx: Any, bottle_id: str, entry: dict, step: dict, handlers: Mapping[str, UndoHandler]
+    ctx: Any, bottle_id: str, entry: dict, step: dict, handlers: Mapping[str, UndoHandler], keep: str | None
 ) -> None:
+    """One undo step; `keep` names the pre-undo snapshot for a step that restores one (_confirm_restore)."""
     state = ctx.state
     record = bottle.load(state, bottle_id)
     op = step.get("op")
@@ -237,15 +281,15 @@ def _undo_step(
         target = settings.with_value(record, name, spec, step["value"])
         reconcile(ctx, after, target)
         bottle.save(state, target)
-    elif op == "engine" and step.get("restore") and step.get("snapshot"):
-        restored = _restore_snapshot(ctx, bottle_id, record, step["snapshot"], "pre-undo")
+    elif op == "engine" and _restores(step):
+        restored = _restore_snapshot(ctx, bottle_id, record, step["snapshot"], keep)
         if restored.get("engine") != step["engine"]:
             bottle.save(state, dict(restored, engine=step["engine"]))
     elif op == "engine":
         reconcile(ctx, dict(record, engine=entry["after"]), dict(record, engine=step["engine"]))
         bottle.save(state, dict(record, engine=step["engine"]))
     elif op == "snapshot":
-        _restore_snapshot(ctx, bottle_id, record, step["name"], "pre-undo")
+        _restore_snapshot(ctx, bottle_id, record, step["name"], keep)
     elif op in handlers:
         handlers[op](ctx, bottle_id, entry, step)
     else:
@@ -254,22 +298,40 @@ def _undo_step(
         )
 
 
-def undo_last(ctx: Any, bottle_id: str, handlers: Mapping[str, UndoHandler] | None = None) -> dict[str, Any]:
+def undo_last(
+    ctx: Any,
+    bottle_id: str,
+    handlers: Mapping[str, UndoHandler] | None = None,
+    *,
+    confirm: list[str] | None = None,
+) -> dict[str, Any]:
     """`game undo ID`: revert the newest pending or kept change (96 without one) and record it as undone.
-    `handlers` runs undo steps of other modules' changes, such as {"fix": ...}."""
+    `handlers` runs undo steps of other modules' changes, such as {"fix": ...}. An undo that restores a
+    snapshot takes the whole prefix back, saved games included: it needs the id typed at a terminal or in
+    `confirm` (the --confirm values), and the prefix it replaces is kept as the pre-undo snapshot kept_as,
+    which pruning never removes."""
     state = ctx.state
     with bottle.locked(state, bottle_id, command="game undo"):
         record = bottle.load(state, bottle_id)
         entry = ledger.undoable(state, bottle_id)
         winerun.ensure_idle(state, record)
+        keep = _confirm_restore(ctx, bottle_id, entry, confirm)
         for step in reversed(entry["undo"]):
-            _undo_step(ctx, bottle_id, entry, step, handlers or {})
-        ledger.append_verdict(state, bottle_id, entry["seq"], ledger.UNDONE)
+            _undo_step(ctx, bottle_id, entry, step, handlers or {}, keep)
+        evidence = None if keep is None else f"the bottle before the undo is kept as the snapshot {keep}"
+        ledger.append_verdict(state, bottle_id, entry["seq"], ledger.UNDONE, evidence)
     summary = {k: entry.get(k) for k in ("seq", "kind", "key", "before", "after", "at")}
+    message = f"undid {ledger.describe(entry)}: {entry['key']} is {display(entry['before'])} again"
+    if keep is not None:
+        message += (
+            "; the whole bottle, saved games included, is back as it was before that change, and what it "
+            f"held until now is kept as the snapshot {keep}"
+        )
     return {
         "bottle": bottle_id,
         "undone": summary,
-        "message": f"undid {ledger.describe(entry)}: {entry['key']} is {display(entry['before'])} again",
+        "kept_as": keep,
+        "message": message,
         "next_step": {"command": f"gameport game launch {bottle_id}"},
     }
 

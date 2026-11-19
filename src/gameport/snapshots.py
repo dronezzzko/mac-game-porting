@@ -1,6 +1,8 @@
 """APFS snapshots of a bottle's prefix (DESIGN.md section 7.1): `cp -c -R` clones in snapshots/<UTC>-<reason>/
 with a <name>.json beside each one that records the bottle's engine and settings at that moment. The newest 3
-are kept. Callers hold the bottle's lock and have checked that its wineserver is down."""
+are kept, besides every pre-undo and pre-restore snapshot: each holds the prefix an undo or a restore
+replaced, saved games included, and is never pruned. Callers hold the bottle's lock and have checked that its
+wineserver is down."""
 
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ SIDECAR = ".json"
 RECORD_KEYS = ("engine", "sync", "settings", "exe", "arch", "auto_backend", "in_place")
 _REASON = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _NAME = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]*$")
+_NEVER_PRUNED = re.compile(r"^[0-9]{8}T[0-9]{6}Z-pre-(?:undo|restore)(?:-[0-9]+)?$")
 
 
 def folder(root: str, bottle_id: str, name: str = "") -> str:
@@ -67,7 +70,8 @@ def _write_sidecar(state: Any, bottle_id: str, name: str, record: dict[str, Any]
 def create(
     state: Any, bottle_id: str, reason: str, record: dict[str, Any], *, protect: tuple[str, ...] = ()
 ) -> str:
-    """Clone prefix/ into a new snapshot, then prune to the newest KEEP (plus `protect` and this one)."""
+    """Clone prefix/ into a new snapshot, then prune to the newest KEEP (plus `protect` and this one, see
+    prune)."""
     prefix = layout.bottle_prefix(state.root, bottle_id)
     if not os.path.isdir(prefix) and not state.host.dry_run:
         raise GameportError("NOT_FOUND", f"the bottle {bottle_id} has no prefix to snapshot")
@@ -83,7 +87,9 @@ def create(
 
 
 def prune(state: Any, bottle_id: str, *, keep: int = KEEP, protect: tuple[str, ...] = ()) -> list[str]:
-    existing = names(state.root, bottle_id)
+    """Remove all but the newest `keep` snapshots and `protect`; pre-undo and pre-restore ones are not counted
+    and never removed."""
+    existing = [name for name in names(state.root, bottle_id) if not _NEVER_PRUNED.fullmatch(name)]
     newest = set(existing[-keep:]) | set(protect)
     removed = [name for name in existing if name not in newest]
     for name in removed:
