@@ -149,16 +149,17 @@ def _checked_on(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
 def _record_kept(
     doc: dict[str, Any], record: dict[str, Any], kept: dict[str, Any] | None, verdict: str
 ) -> None:
-    """The recipe follows the bottle after a keep: its settings, a kept dependency or engine, the history."""
+    """The recipe follows the bottle after a keep: its settings, a kept dependency or engine, the history. A
+    bottle on a GPTK engine is no longer provisional, whenever it was moved there."""
     recipes.sync_from_bottle(doc, record)
+    if layout.split_engine_id(record["engine"])[1] is not None:
+        doc["provisional"] = None
     if kept:
         if kept.get("kind") == "deps" and kept.get("key") not in doc["bottle"]["deps"]:
             doc["bottle"]["deps"].append(kept["key"])
         if kept.get("kind") == "engine":
             has_gptk = layout.split_engine_id(record["engine"])[1] is not None
             doc["engine"]["requires"] = ["d3dmetal"] if has_gptk else []
-            if has_gptk:
-                doc["provisional"] = None
         doc["history"].append(recipes.history_item(_change_text(kept), "kept", verdict))
 
 

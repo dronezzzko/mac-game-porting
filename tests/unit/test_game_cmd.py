@@ -62,6 +62,16 @@ class CommandTest(unittest.TestCase):
         doc = recipe.load(world.root, GAME)
         self.assertEqual((doc["provisional"], doc["engine"]["requires"]), (None, ["d3dmetal"]))
 
+    def test_a_confirm_on_a_gptk_bottle_clears_a_stale_provisional_mark(self) -> None:
+        """A game moved to GPTK before that move cleared the mark keeps gptk-absent in its recipe; the next
+        confirm, with no change pending, follows the bottle's engine."""
+        doc = recipe.load(self.w.root, GAME)
+        doc["provisional"] = "gptk-absent"
+        recipe.save(self.w.state, GAME, doc)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "yes")
+        self.assertEqual(code, 0, env)
+        self.assertIsNone(recipe.load(self.w.root, GAME)["provisional"])
+
     def test_confirm_no_keeps_it_as_better(self) -> None:
         self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")
         code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "no")
