@@ -12,8 +12,9 @@ Rules for these steps:
 - Claude never runs `./setup`, `sudo` or a licence prompt, never types or asks for a password, and never sees an
   Apple Account, a store sign-in or a two-factor code.
 - A licence flag or a `--confirm` is passed only after the user, in this session, chose the explicit yes in an
-  AskUserQuestion that showed the licence scope and the path of its full text, or exactly what will be deleted.
-  A timeout, a dismissed question or an unclear answer is a no; then the user runs the command in Terminal.
+  AskUserQuestion that showed the licence scope and the path of its full text, or exactly what will be deleted
+  or rolled back. A timeout, a dismissed question or an unclear answer is a no; then the user runs the command
+  in Terminal.
 - Never suggest turning off Gatekeeper, SIP or any other macOS protection.
 
 ## 10 NEEDS_ADMIN_PASSWORD
@@ -27,9 +28,10 @@ and agrees to Apple's licence: click Install, then Agree, and wait for it to fin
 
 ## 12 NEEDS_ROSETTA_LICENSE
 Rosetta 2 is missing. Wine and D3DMetal are Intel (x86_64) code, so no game runs without it, and a macOS upgrade
-can remove it. Installing it needs the administrator password and Apple's Rosetta licence, both in Terminal: the
-user runs `cd '<gameport folder>' && ./setup` and types yes at its licence prompt, or types
-`./setup --agree-rosetta-license` there themselves.
+can remove it. Installing it needs the administrator password and Apple's software licence agreement for Rosetta,
+both in Terminal: the user runs `cd '<gameport folder>' && ./setup` and types yes at its licence prompt, or types
+`./setup --agree-rosetta-license` there themselves. Apple lists its licence agreements at
+https://www.apple.com/legal/sla/, the page that prompt names.
 
 ## 13 NEEDS_GPTK_IMAGE
 Apple's Game Porting Toolkit libraries (D3DMetal) are not imported, and no image was found. Apple's download needs
@@ -65,8 +67,22 @@ install stalled on a dialog, the result lists the window titles to look for.
 
 ## 20 NEEDS_CONFIRMATION
 A destructive action needs the user's own confirmation: deleting a game and its bottle (its saved games are
-inside), removing a GPTK build or a runtime, or uninstalling. The user runs the command in Terminal and types the
-confirmation word there; or, only after the explicit yes described above, the skill adds `--confirm <id>`.
+inside), removing a GPTK build or a runtime, uninstalling, or an undo that puts a snapshot back. The user runs the
+command in Terminal and types the confirmation word there; or, only after the explicit yes described above, the
+skill adds `--confirm <id>`.
+
+`game undo <id>` stops with 20 when the change it reverts installed a dependency, moved the game to another Wine
+runtime, or restored a snapshot (a `runtime rollback --game <id>` or `gptk rollback --game <id>` that undoes
+such a switch stops the same way): the whole bottle goes back to the snapshot taken before that change, and the
+saved games and other progress since then roll back with it. Nothing has changed yet. The result's `message`
+names the change and when it was made, and the new snapshot that will keep the bottle as it is now. Ask with
+AskUserQuestion, header "Undo": what rolls back, in those words, and that the saved games since then go back too;
+options "Undo it" and "Not now", none marked as recommended. Only "Undo it" is a yes: then run the result's
+`next_step.command` (`game undo <id> --confirm <id>`) with the CLI path and `--json --non-interactive`, and the
+user approves its permission prompt. Its `kept_as` names the snapshot that holds the bottle as it was before the
+undo; `game restore <id> <kept_as>` brings it back, a change asked first like any other. A timeout, a dismissed
+question or an unclear answer is a no: nothing is undone, and the user can instead run
+`cd '<gameport folder>' && bin/gameport game undo <id>` in Terminal and type the id there.
 
 ## 21 NEEDS_PATH
 No game path was given. The user drags the game's folder or installer from Finder into the window, or pastes its
@@ -85,25 +101,30 @@ D3DMetal's own adapter, `images` otherwise. Ask what the user sees, then record 
 `gameport game confirm <id> --main-menu yes` or `gameport game confirm <id> --main-menu no`.
 
 ## 24 NEEDS_OPT_IN
-Either the folder is inside another Wine prefix, bottle or Steam library, or a file fix was asked for on a game
-that runs in place. In the first case, with the user's yes, run again with `--allow-foreign-source`: gameport
-still only copies from there and never writes to it. In the second case, offer to port the game again as a copy.
+Either the folder is inside another Wine prefix, bottle or Steam library (`data.foreign` names it), or links in
+the game folder lead out of it (`data.links` lists them; a link that dangles or loops counts too). Say which one
+it is: a link out of the folder is not another Wine prefix. In the first case, with the user's yes, run again
+with `--allow-foreign-source`: the game is always copied, and gameport only reads from there and never writes to
+it. In the second case, with the user's yes, the same flag leaves those links out of the copy; a game run in
+place could still follow them out of its folder.
 
 ## 25 NEEDS_INSTALLER_EULA
 A silent install needs the user's acceptance of the installer's own licence, and gameport has no copy of that
 text before the installer runs. Use the installer's own window, the default. A user who wants silent mode types
 `--silent --accept-installer-eula` in Terminal themselves.
 
-A Windows dependency that comes under a licence (`game deps <id> add <verb>`: Microsoft's for corefonts,
-vcrun2022 and d3dcompiler_47) also stops with 25, before anything is installed. The result's `data.license`
-gives the licence's `name`, and its `url` or where its `text` is when there is one. Ask, header "Licence": what
-the dependency is, the licence's name and URL or text location exactly as the result gives them, and that
-installing it accepts that licence; options "I accept" and "Don't install", none marked as recommended. Only the
-answer "I accept" is acceptance: then run the result's `next_step.command` (the same `game deps` call plus
-`--accept-installer-eula`) with the CLI path and `--json --non-interactive`, and the user approves its
-permission prompt. A timeout, a dismissed question or an unclear answer is a no: nothing is installed, and the
-user can instead run `game deps <id> add <verb>` in Terminal and type `accept` at its prompt.
+A Windows dependency under someone else's terms (`game deps <id> add <verb>`: Microsoft's licences for corefonts
+and vcrun2022, and for d3dcompiler_47 Microsoft's copyright with no licence text) also stops with 25, before
+anything is installed. The result's `data.license` gives the terms' `name`, and their `url` and `text` when it
+has them: where to read the terms, or that there is no text to read. Ask, header "Licence": what the dependency
+is, its name, URL and text exactly as the result gives them, and that installing it accepts those terms; options
+"I accept" and "Don't install", none marked as recommended. Only the answer "I accept" is acceptance: then run the
+result's `next_step.command` (the same `game deps` call plus `--accept-installer-eula`) with the CLI path and
+`--json --non-interactive`, and the user approves its permission prompt. A timeout, a dismissed question or an
+unclear answer is a no: nothing is installed, and the user can instead run `game deps <id> add <verb>` in
+Terminal and type `accept` at its prompt.
 
 ## 26 NEEDS_GUI_SESSION
-This step needs the Mac's logged-in desktop: Apple's dialog, a launcher or a game window cannot open over SSH.
-The user runs it on the Mac itself, in Terminal or Claude Code there.
+This step needs the Mac's logged-in desktop: Apple's dialog, a launcher, a game window or an installer's window
+cannot open over SSH. The user runs it on the Mac itself, in Terminal or Claude Code there; a port that stopped at
+26 continues there with `gameport port --resume <id>`.

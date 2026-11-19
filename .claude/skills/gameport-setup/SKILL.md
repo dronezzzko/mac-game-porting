@@ -68,7 +68,11 @@ the shell wrapper, saying the Command Line Tools are not installed), nothing is 
 
 - **0**: the Mac is ready. List any warnings in plain words. To confirm that nothing is pending, run
   `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" setup --check --json --non-interactive` (0: nothing to do; 3: work
-  is pending, so the user runs `./setup`).
+  is pending, so the user runs `./setup`). A `games.<id>` warning names a game ported before GPTK was imported
+  that still plays on DXVK or vkd3d; a `./setup` run that imported GPTK lists the same games in Terminal (in
+  `setup --json`, as `data.provisional_games`). Give its `next_step.command`
+  (`gameport game set <id> engine=default`), and say that `/gameport-update` moves such games one at a time,
+  asked first, with a test launch.
 - **Any failure**: name the first failing check and say in plain words what it means and its `next_step`. Read
   [references/doctor.md](references/doctor.md) to decide who fixes it and how:
   - **The user's Terminal** (most setup steps): first show what setup would do with

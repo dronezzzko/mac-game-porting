@@ -1,9 +1,9 @@
 {
   "permissions": {
     "deny": [
-      "Bash(sudo *)",
-      "Bash(*xattr -d*)",
-      "Bash(*xattr -c*)",
+      "Bash(*sudo *)",
+      "Bash(*sudo)",
+      "Bash(*xattr *)",
       "Bash(*spctl *)"
     ],
     "ask": [
@@ -13,7 +13,10 @@
       "Bash(*--confirm*)",
       "Bash(*--delete-games*)",
       "Bash(*--remove-brew-formulae*)",
-      "Bash(*game launcher * remove*)"
+      "Bash(*game launcher * remove*)",
+      "Bash(./setup*)",
+      "Bash(*/setup)",
+      "Bash(*/setup *)"
     ]
   }
 }

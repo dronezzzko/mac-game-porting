@@ -19,8 +19,9 @@ gameport selftest all --engine <engine-id> --require-d3dmetal --json --non-inter
 It runs the D3D11 and D3D12 test programs and the media test in a throwaway bottle. On a GPTK engine,
 `--require-d3dmetal` demands both proof signals: the adapter D3DMetal reports ("AMD Compatibility Mode" for
 4.0b3) and D3DMetal's library loaded in the test process. On a `+none` engine, leave `--require-d3dmetal` out.
-85 means a test failed: read its log (`--keep-bottle` keeps the test bottle); the engine stays unproven and cannot
-become the default.
+84 means the tests rendered without both D3DMetal proof signals, and 85 that a test failed. On 84 or 85 the
+engine stays unproven: move no game to it, and it cannot become the default. Read the logs of the run its
+`next_step` names (`--keep-bottle` keeps the test bottle).
 
 ## Switch one thing at a time
 
@@ -31,15 +32,26 @@ become the default.
 
 `gameport gptk use none` makes "no GPTK" the default (the fallback renderers). After moving a game, prove the
 engine it names with the self-test above unless `gptk list` or `runtime list` shows that engine's self-test
-passed; on 85, roll the game back (below). Then test it with
+passed; on 84 or 85, roll the game back (below). Then test it with
 `gameport game launch <game-id> --test --diagnose --json --non-interactive`, ask what the user sees, and keep it
-(`gameport game confirm <game-id> --main-menu yes`) or roll it back. Then the next game, or the default.
+(`gameport game confirm <game-id> --main-menu yes` when the user sees the main menu) or roll it back. The test
+launch returns while the game runs, so close it with `gameport game stop <game-id>` before a rollback. Then the
+next game, or the default.
 
 ## Roll back
 
 `gameport gptk rollback` and `gameport runtime rollback` re-apply the previous history entry for the default;
 `--game <game-id>` does it for one game, restoring the prefix snapshot when the Wine version differs. 96 means
-there is nothing earlier to go back to.
+there is nothing earlier to go back to. A game's rollback is refused with 92 while it runs: run
+`gameport game stop <game-id>` first.
+
+When a game's rollback would restore that snapshot, it ends with 20 and changes nothing yet: the whole bottle,
+saved games included, would go back to how it was before the switch. Ask with AskUserQuestion, header "Roll
+back": the switch, when it was made and that saved games since then go back too, as the result's `message` says;
+options "Roll it back" and "Not now", none marked as recommended. Only "Roll it back" is a yes: then run the
+result's `next_step.command`, `gameport game undo <game-id> --confirm <game-id>`, and the user approves its
+permission prompt. Its `kept_as` names the snapshot that keeps the bottle as it was before the rollback. A
+timeout, a dismissed question or other text is "Not now": the game stays on the new engine.
 
 ## Remove an old version (only on an explicit request)
 
@@ -61,5 +73,10 @@ needs its image again). Options, none marked as recommended: "Remove it", "In Te
 
 ## Games still on a fallback
 
-After a GPTK import, `gptk import` and `doctor` list the games still on provisional fallback backends. Each one
-moves on its own, asked first: `gameport game set <game-id> engine=default`, then the test launch above.
+After a GPTK import, the import result's `data.provisional_games` lists the games ported before GPTK was imported
+that still play on a provisional fallback (DXVK or vkd3d), each with its `id`, `title` and `command`. Setup's
+GPTK step lists them the same way, on screen and as `data.provisional_games` in `setup --json`, and `doctor` names
+each one in a `games.<game-id>` warning. Each one moves on its own, asked first: with the per-game switch above
+(`gameport gptk use <gptk-id> --game <game-id>`), or with its `command`,
+`gameport game set <game-id> engine=default`, which moves it to D3DMetal only once a GPTK engine is the default
+(an import with `--no-use` leaves the default as it was). Then the test launch above.

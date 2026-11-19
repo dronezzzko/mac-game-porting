@@ -45,7 +45,8 @@ as `game show <id>` below mean that CLI call with `--json --non-interactive`.
 6. **Never delete** a game or its bottle (its saved games are inside), and never run `./setup`, `setup`, sudo,
    `uninstall`, a `remove` verb, `xattr` or `spctl`. Licence flags and `--confirm` are passed only after the user
    chose the explicit yes in an AskUserQuestion in this session that showed what they accept or exactly what is
-   deleted; a timeout or an unclear answer is a no, and the user then runs the command in Terminal.
+   deleted or rolled back (an undo that puts a snapshot back, which ends with 20 first); a timeout or an unclear
+   answer is a no, and the user then runs the command in Terminal.
 7. **Hands-on codes 10-26** are steps only the user can do: read
    [references/hands-on.md](references/hands-on.md) when a result has a code from 10 to 26, and give the exact
    command or System Settings place.
@@ -70,7 +71,8 @@ Run `game show <id>` (engine, backend, copy or in place, last result, any pendin
   user types `/gameport` with the same folder (show the source path `game show` gives); the copy gets its own id,
   and this game stays until the user removes it.
 - **A pending change without a verdict**: say what it changed, then ask "Test it now (Recommended)" (step 3, then
-  keep or undo as in step 5) or "Undo it" (`game undo <id>`).
+  keep or undo as in step 5) or "Undo it" (`game stop <id>` in case the game runs, then `game undo <id>`, as in
+  step 5).
 - **A problem outside this game** (a launcher alert or result naming Rosetta, GPTK or a damaged engine, such as 12,
   13, 53 or 90): run `doctor` and explain its first failing check; setup-level fixes belong to `/gameport-setup` or
   the user's Terminal.
@@ -106,10 +108,14 @@ of proposal and when to stop. In short:
 
 Launch again with exactly the step-3 command, then ask "What do you see now?": "Main menu" (or "Fixed" when the
 problem was not about the menu), "Better, not there yet", "Same as before", "Worse".
-- "Main menu" or "Fixed": `game confirm <id> --main-menu yes` keeps the change. Done.
-- "Better, not there yet": `game confirm <id> --main-menu no` keeps the change and records that it is not fixed
-  yet. Back to step 4.
-- "Same as before" or "Worse": `game undo <id>` reverts it. Back to step 4.
+- "Main menu": `game confirm <id> --main-menu yes` keeps the change and records that the menu is on screen. Done.
+- "Fixed": `game confirm <id> --keep` keeps the change and leaves the recipe's main-menu verdict as it is. Done.
+- "Better, not there yet": when the problem is reaching the menu, `game confirm <id> --main-menu no` keeps the
+  change and records that the menu is not reached yet; for any other problem, `game confirm <id> --keep`, never
+  `--main-menu no`. Back to step 4.
+- "Same as before" or "Worse": `game stop <id>`, since the game may still run, then `game undo <id>` reverts it.
+  Back to step 4. When the undo ends with 20, it would put a snapshot back, saved games included: ask as
+  references/hands-on.md says under 20.
 
 ### 6. Stop and report
 

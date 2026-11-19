@@ -78,7 +78,8 @@ def _result(bottle_id: str, change: dict[str, Any], **extra: Any) -> dict[str, A
         "launch the game to try it",
         "next_step": {
             "text": f"Launch the game, then keep the change with `gameport game confirm {bottle_id} "
-            f"--main-menu yes` (or `no`), or revert it with `gameport game undo {bottle_id}`.",
+            "--main-menu yes` (or `no`), or `--keep` when it is not about the main menu; or revert it with "
+            f"`gameport game undo {bottle_id}`.",
             "command": f"gameport game launch {bottle_id}",
         },
     }

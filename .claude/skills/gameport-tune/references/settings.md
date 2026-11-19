@@ -1,11 +1,15 @@
 # The settings gameport documents, in plain words
 
-`game settings <id>` lists the settings this game offers, with each one's current value, default, allowed values
-and status. Offer only what it lists, with its exact key and value spelling: a D3DMetal setting appears only when
-the imported D3DMetal build contains its variable. `game set <id> 'KEY=VALUE'` changes one setting per call and
-records the value before and after; `game undo <id>` reverts the last change; `game unset <id> <key>` returns
-one setting to its default. Commands here are short forms: run each as the skill's CLI path with
-`--json --non-interactive`.
+`game settings <id>` lists every setting, with each one's current value, default, allowed values, status and
+`available`. A setting or value that cannot take effect in this bottle is listed too, with `available` false and
+its `reasons`: for example a D3DMetal setting whose variable the imported D3DMetal build lacks, or any D3DMetal
+setting on an engine without GPTK. A key with `values` gives `available` and `reasons` for each value, and is
+itself `available` when one of its values other than the default is; any other key carries its own `reasons`.
+Offer only keys and values whose `available` is true, with their exact spelling, and explain the `reasons` of the
+others in plain words: `game set` refuses them with 2 and records nothing. `game set <id> 'KEY=VALUE'` changes
+one setting per call and records the value before and after; `game undo <id>` reverts the last change;
+`game unset <id> <key>` returns one setting to its default. Commands here are short forms: run each as the
+skill's CLI path with `--json --non-interactive`.
 
 Scopes: **launch** settings reach the game's process only, never Steam or launcher helpers; **exe** settings are
 registry values for the game's program; **bottle** settings apply to the whole bottle.

@@ -3,8 +3,10 @@
 tools/check_skills.py checks the general skill rules. These tests pin this repository's own choices:
 - each references/exit-codes.md still matches `gameport help exit-codes --markdown`;
 - shared references stay identical, and every gameport command in a skill folder parses with the real CLI;
-- changes, licences and deletions need the user first;
-- the porting skill takes its path only from the user and runs the documented flow in order.
+- changes, licences, deletions and undos that put a snapshot back need the user first;
+- the deny and ask rules catch the usual spellings of what they stop, and no skill pre-approves what they hit;
+- the porting skill takes its path only from the user and runs the documented flow in order;
+- a game that may still run is stopped before an undo, a rollback or another launch.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ SHARED = {
     "change-loop.md": ("gameport", "gameport-troubleshoot"),
     "gptk-import.md": ("gameport", "gameport-setup", "gameport-update"),
 }
-DENY = ["Bash(sudo *)", "Bash(*xattr -d*)", "Bash(*xattr -c*)", "Bash(*spctl *)"]
+DENY = ["Bash(*sudo *)", "Bash(*sudo)", "Bash(*xattr *)", "Bash(*spctl *)"]
 ASK = [
     "Bash(*--accept-gptk-license*)",
     "Bash(*--agree-rosetta-license*)",
@@ -40,7 +42,31 @@ ASK = [
     "Bash(*--delete-games*)",
     "Bash(*--remove-brew-formulae*)",
     "Bash(*game launcher * remove*)",
+    "Bash(./setup*)",
+    "Bash(*/setup)",
+    "Bash(*/setup *)",
 ]
+DENIED_SPELLINGS = (
+    "sudo -v",
+    "sudo",
+    "/usr/bin/sudo -v",
+    "cd x && /usr/bin/sudo -n true",
+    "xattr -d com.apple.quarantine X.app",
+    "xattr -rd com.apple.quarantine X.app",
+    "xattr -r -d com.apple.quarantine X.app",
+    "xattr -rc X.app",
+    "/usr/bin/xattr -c X.app",
+    "spctl --master-disable",
+)
+ASKED_SPELLINGS = (
+    "./setup",
+    "./setup --agree-rosetta-license",
+    "cd x && ./setup --check",
+    "sh ./setup --dry-run",
+    "/opt/repo/setup",
+    "/opt/repo/setup --repair",
+)
+RULE_SEPARATORS = re.compile(r"&&|\|\||\|&|;|\||&|\n")
 LICENCE_AND_DESTRUCTIVE_FLAGS = (
     "--accept-gptk-license",
     "--agree-rosetta-license",
@@ -98,21 +124,85 @@ def skill_files() -> list[Path]:
     return sorted(path for path in SKILLS_DIR.rglob("*.md") if path.is_file())
 
 
+def rule_matches(rule: str, command: str) -> bool:
+    """A `Bash(...)` permission rule as Claude Code matches it: against each subcommand split on `&&`, `||`,
+    `;`, `|`, `|&`, `&` and newlines (claudecode-20); `*` matches any text, spaces included, and the rest is
+    literal; a trailing ` *` that is the rule's only wildcard also matches the bare command
+    (claudecode-19)."""
+    pattern = rule[len("Bash(") : -len(")")]
+    regex = re.compile(".*".join(re.escape(part) for part in pattern.split("*")), re.DOTALL)
+    bare = pattern[: -len(" *")] if pattern.endswith(" *") and pattern.count("*") == 1 else None
+    parts = [part.strip() for part in RULE_SEPARATORS.split(command) if part.strip()]
+    return any(regex.fullmatch(part) or part == bare for part in parts)
+
+
+def approved_commands(skill: str) -> list[str]:
+    """What each allowed-tools entry of a skill pre-approves, in the spellings the skill runs: the CLI path
+    unquoted as in the rule and double-quoted as in the body, bare and with options."""
+    cli = f"/opt/repo/.claude/skills/{skill}/../../../bin/gameport"
+    found = []
+    for words in tool_words(skill):
+        for path in (cli, f'"{cli}"'):
+            found += [" ".join([path, *words]), " ".join([path, *words, "--json", "--non-interactive"])]
+    return found
+
+
 class CheckerTest(unittest.TestCase):
     def test_check_skills_finds_nothing(self) -> None:
         cmd = [sys.executable, "-I", "-B", str(TOOLS / "check_skills.py")]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
         self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stdout + proc.stderr)
 
-    def test_settings_json_holds_the_deny_rules_and_the_ask_backstop(self) -> None:
+    def setUp(self) -> None:
         settings = json.loads((REPO / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(settings, {"permissions": {"deny": DENY, "ask": ASK}})
+        self.settings = settings
+        self.deny = settings.get("permissions", {}).get("deny", [])
+        self.ask = settings.get("permissions", {}).get("ask", [])
+
+    def test_settings_json_holds_the_deny_rules_and_the_ask_backstop(self) -> None:
+        self.assertEqual(self.settings, {"permissions": {"deny": DENY, "ask": ASK}})
 
     def test_every_licence_and_destructive_flag_is_behind_an_ask_rule(self) -> None:
         """A wildcard allowed-tools entry (port *) also matches these flags; ask beats allow."""
         for flag in LICENCE_AND_DESTRUCTIVE_FLAGS:
             with self.subTest(flag=flag):
-                self.assertIn(f"Bash(*{flag}*)", ASK)
+                self.assertIn(f"Bash(*{flag}*)", self.ask)
+                command = f"\"{SKILL_CLI}\" port --yes {flag} --json --non-interactive -- '~/Games/X'"
+                self.assertTrue(any(rule_matches(rule, command) for rule in self.ask), command)
+
+    def test_the_deny_rules_catch_the_usual_spellings(self) -> None:
+        """Recursive and combined flags (xattr -rd, -r -d, -rc), an absolute path (/usr/bin/sudo) and a bare
+        sudo all meet a deny rule, as the plain forms do."""
+        for command in DENIED_SPELLINGS:
+            with self.subTest(command=command):
+                self.assertTrue(any(rule_matches(rule, command) for rule in self.deny), command)
+
+    def test_the_ask_rules_catch_every_way_of_running_setup(self) -> None:
+        """./setup runs sudo itself, so Claude never runs it: from the folder, after a cd, through sh or by
+        its absolute path, it prompts the user."""
+        for command in ASKED_SPELLINGS:
+            with self.subTest(command=command):
+                self.assertTrue(any(rule_matches(rule, command) for rule in self.ask), command)
+                self.assertFalse(any(rule_matches(rule, command) for rule in self.deny), command)
+
+    def test_no_skill_pre_approves_what_a_deny_or_ask_rule_covers(self) -> None:
+        """Deny and ask beat allow (build-97), so an allowed-tools entry a rule covers would be dead or prompt
+        on every call; the CLI's own `setup --dry-run` and `--check` are not ./setup."""
+        for skill in SKILLS:
+            for command in approved_commands(skill):
+                with self.subTest(skill=skill, command=command):
+                    covered = [rule for rule in self.deny + self.ask if rule_matches(rule, command)]
+                    self.assertEqual(covered, [], f"/{skill} pre-approves `{command}`")
+        setup = [command for command in approved_commands("gameport-setup") if "gameport setup --" in command]
+        self.assertEqual(len(setup), 4, "setup --dry-run and setup --check, each bare and with options")
+
+    def test_the_rule_matcher_follows_the_documented_syntax(self) -> None:
+        """claudecode-19: `Bash(ls *)` matches `ls` and `ls -l`, not `lsof`; claudecode-20: per subcommand."""
+        self.assertTrue(rule_matches("Bash(ls *)", "ls"))
+        self.assertTrue(rule_matches("Bash(ls *)", "ls -l"))
+        self.assertFalse(rule_matches("Bash(ls *)", "lsof"))
+        self.assertTrue(rule_matches("Bash(git *)", "cd x && git status"))
+        self.assertFalse(rule_matches("Bash(git *)", "echo git"))
 
     def test_only_setup_and_update_are_user_only(self) -> None:
         for skill in SKILLS:
@@ -370,11 +460,23 @@ class PortingSkillTest(unittest.TestCase):
         self.assertIn("never present Linux data as a macOS verdict", verdicts)
 
     def test_one_change_at_a_time_with_keep_or_undo(self) -> None:
-        self.assertIn('"Same as before" or "Worse": `game undo <id>`', self.text)
+        self.assertIn(
+            '"Same as before" or "Worse": `game stop <id>`, since the game may still run, then '
+            "`game undo <id>`",
+            self.text,
+        )
         self.assertIn("These are not pre-approved", self.text)
         loop = flat(read("gameport", "references/change-loop.md"))
         self.assertIn("After 5 undone changes", loop)
         self.assertIn("Microsoft media DLLs", loop)
+
+    def test_without_an_engine_the_user_runs_setup_before_the_plan(self) -> None:
+        """inspect's next step is ./setup while no engine is installed, and every port, a plan included, stops
+        with 93 until then; Claude hands ./setup to the user's Terminal."""
+        setup = self.text.index("When `next_step.command` is `./setup`, no engine is installed yet")
+        self.assertLess(self.text.index("inspect --json --non-interactive --"), setup)
+        self.assertLess(setup, self.text.index("port --plan-only"))
+        self.assertIn("give `cd '<gameport folder>' && ./setup` for the user's own Terminal", self.text)
 
     def test_installer_eula_stays_with_the_user(self) -> None:
         self.assertIn("Never pass `--accept-installer-eula`", self.text)
@@ -410,10 +512,17 @@ class OtherSkillsTest(unittest.TestCase):
 
     def test_tune_offers_documented_settings_and_warns_before_frame_generation(self) -> None:
         body = flat(frontmatter("gameport-tune")[1])
-        self.assertIn("Offer only the keys `game settings <id>` lists", body)
+        self.assertIn(
+            "Offer only the keys `game settings <id>` lists for this game with `available` true", body
+        )
+        self.assertIn("only the values whose own `available` is true", body)
+        self.assertIn("say why in plain words from its `reasons` instead of offering it", body)
         self.assertIn("WindowServer warning", body)
         self.assertIn("`--experimental` only after the user's explicit yes", body)
         settings = flat(read("gameport-tune", "references/settings.md"))
+        self.assertIn("is listed too, with `available` false and its `reasons`", settings)
+        self.assertIn("Offer only keys and values whose `available` is true", settings)
+        self.assertNotIn("appears only when", settings, "game settings lists every key (effects.describe)")
         self.assertIn("**experimental and unconfirmed**", settings)
         self.assertIn("WindowServer's watchdog then ended the whole macOS session", settings)
         self.assertIn("Never say it works, is safe, or will raise the frame rate.", settings)
@@ -451,6 +560,129 @@ class OtherSkillsTest(unittest.TestCase):
         switching = flat(read("gameport-update", "references/switching.md"))
         self.assertIn("It runs no self-test.", switching)
         self.assertLess(switching.index("prove the engine it names"), switching.index("--test --diagnose"))
+
+    def test_update_treats_84_like_85(self) -> None:
+        """`selftest all --require-d3dmetal` ends with 84 when the tests render without both D3DMetal proof
+        signals (selftest.verdict): the engine is unproven, as on 85, and the game goes back."""
+        body = flat(frontmatter("gameport-update")[1])
+        self.assertIn("On 84 or 85 the engine is unproven: 84 means the tests rendered without both", body)
+        self.assertIn("on 84 or 85 go back with `gptk rollback --game <game-id>`", body)
+        self.assertIn("on 84 or 85, `runtime rollback --game <game-id>`", body)
+        switching = flat(read("gameport-update", "references/switching.md"))
+        self.assertIn("On 84 or 85 the engine stays unproven", switching)
+        self.assertIn("on 84 or 85, roll the game back", switching)
+
+    def test_update_names_the_games_left_on_a_fallback_from_the_results(self) -> None:
+        """gptk import and setup's GPTK step return data.provisional_games ({id, title, command}); doctor
+        warns about each such game too."""
+        switching = flat(read("gameport-update", "references/switching.md"))
+        self.assertIn("the import result's `data.provisional_games` lists the games", switching)
+        self.assertIn("as `data.provisional_games` in `setup --json`", switching)
+        self.assertIn("`doctor` names each one in a `games.<game-id>` warning", switching)
+        for skill in SHARED["gptk-import.md"]:
+            gptk = flat(read(skill, "references/gptk-import.md"))
+            self.assertIn("The import's `data.provisional_games` lists them", gptk)
+        setup = flat(frontmatter("gameport-setup")[1])
+        self.assertIn("A `games.<id>` warning names a game ported before GPTK was imported", setup)
+
+
+class LoopTest(unittest.TestCase):
+    """The keep-or-undo loop as the CLI runs it: a launch returns while the game runs, an undo, a rollback or
+    a second launch is refused with 92 until it stops, `game confirm` works while it runs, and an undo that
+    puts a snapshot back stops with 20 until the user confirms it."""
+
+    def test_a_game_that_may_still_run_is_stopped_first(self) -> None:
+        stops = {
+            ("gameport", "SKILL.md"): (
+                "`game stop <id>`, since the game may still run, then `game undo <id>`",
+            ),
+            ("gameport-troubleshoot", "SKILL.md"): (
+                '"Undo it" (`game stop <id>` in case the game runs, then `game undo <id>`',
+                "`game stop <id>`, since the game may still run, then `game undo <id>` reverts it",
+            ),
+            ("gameport-tune", "SKILL.md"): (
+                '"Undo it": `game stop <id>`, since the game may still run, then `game undo <id>`',
+                '"Look again": `game stop <id>`, since a second launch is refused with 92 while the first '
+                "runs",
+            ),
+            ("gameport-update", "SKILL.md"): (
+                "close the game if it still runs (`game stop <game-id>`), then go back with "
+                "`gptk rollback --game <game-id>`",
+                "with `--game <game-id>` for one game, after `game stop <game-id>` in case it runs",
+            ),
+            ("gameport", "references/change-loop.md"): (
+                "| Same as before, or Worse | `game stop <id>` if the game still runs, then "
+                "`game undo <id>` |",
+                "keep or undo it as above (closing the game first for an undo)",
+            ),
+            ("gameport-update", "references/switching.md"): (
+                "close it with `gameport game stop <game-id>` before a rollback",
+                "A game's rollback is refused with 92 while it runs: run "
+                "`gameport game stop <game-id>` first.",
+            ),
+        }
+        for (skill, rel), phrases in stops.items():
+            text = flat(read(skill, rel) if rel != "SKILL.md" else frontmatter(skill)[1])
+            for phrase in phrases:
+                self.assertIn(phrase, text, f"{skill}/{rel}")
+
+    def test_the_menu_verdict_is_recorded_only_when_the_user_gave_it(self) -> None:
+        """--main-menu yes only after the user said the menu is on screen; --keep for anything else kept."""
+        tune = flat(frontmatter("gameport-tune")[1])
+        self.assertIn('"Keep it": `game confirm <id> --keep`', tune)
+        self.assertNotIn("--main-menu", tune)
+        troubleshoot = flat(frontmatter("gameport-troubleshoot")[1])
+        self.assertIn('"Fixed": `game confirm <id> --keep`', troubleshoot)
+        self.assertIn(
+            "for any other problem, `game confirm <id> --keep`, never `--main-menu no`", troubleshoot
+        )
+        for skill in SHARED["change-loop.md"]:
+            loop = flat(read(skill, "references/change-loop.md"))
+            self.assertIn("| Fixed (a problem not about the menu) | `game confirm <id> --keep` |", loop)
+            self.assertIn(
+                "`game confirm <id> --main-menu no` when the problem is reaching the menu, otherwise "
+                "`game confirm <id> --keep`",
+                loop,
+            )
+            self.assertIn("a problem that is not about the menu never gets `--main-menu no`", loop)
+
+    def test_an_undo_that_puts_a_snapshot_back_is_confirmed_first(self) -> None:
+        for skill in SHARED["hands-on.md"]:
+            text = flat(read(skill, "references/hands-on.md"))
+            part = text[text.index("## 20 NEEDS_CONFIRMATION") : text.index("## 21 NEEDS_PATH")]
+            yes = part.index('Only "Undo it" is a yes')
+            self.assertLess(part.index("saved games"), yes)
+            self.assertLess(yes, part.index("(`game undo <id> --confirm <id>`)"))
+            self.assertIn("none marked as recommended", part)
+            self.assertIn("A timeout, a dismissed question or an unclear answer is a no", part)
+        for skill in MODEL_INVOCABLE:
+            body = flat(frontmatter(skill)[1])
+            self.assertIn(
+                "When the undo ends with 20, it would put a snapshot back, saved games included", body
+            )
+            self.assertIn("hands-on.md says under 20", body)
+        for skill in SHARED["change-loop.md"]:
+            self.assertIn(
+                "On 20 the undo puts a snapshot back", flat(read(skill, "references/change-loop.md"))
+            )
+        switching = flat(read("gameport-update", "references/switching.md"))
+        yes = switching.index('Only "Roll it back" is a yes')
+        self.assertLess(switching.index("saved games included"), yes)
+        self.assertLess(yes, switching.index("`gameport game undo <game-id> --confirm <game-id>`"))
+        self.assertIn('A timeout, a dismissed question or other text is "Not now"', switching)
+
+    def test_hands_on_steps_say_what_the_cli_does(self) -> None:
+        """26 also stops a game launch and a windowed installer, which `port --resume` continues; 24 covers
+        links out of the game folder (data.links); Rosetta's prompt names Apple's licence list (build-145)."""
+        text = flat(read("gameport", "references/hands-on.md"))
+        session = text[text.index("## 26 NEEDS_GUI_SESSION") :]
+        self.assertIn("a game window or an installer's window cannot open over SSH", session)
+        self.assertIn("continues there with `gameport port --resume <id>`", session)
+        opt_in = text[text.index("## 24 NEEDS_OPT_IN") : text.index("## 25 NEEDS_INSTALLER_EULA")]
+        self.assertIn("`data.links`", opt_in)
+        self.assertNotIn("file fix", opt_in, "a file fix on an in-place game is 37 (fixes._refuse_in_place)")
+        rosetta = text[text.index("## 12 NEEDS_ROSETTA_LICENSE") : text.index("## 13 NEEDS_GPTK_IMAGE")]
+        self.assertIn("https://www.apple.com/legal/sla/", rosetta)
 
 
 if __name__ == "__main__":

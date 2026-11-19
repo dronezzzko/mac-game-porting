@@ -342,7 +342,8 @@ def add_dep(ctx: Any, game_id: str, verb: str, *, accept_license: bool = False) 
         "message": f"{spec['label']} is installed (from {origin}); launch the game to try it",
         "next_step": {
             "text": f"Launch the game, then keep it with `gameport game confirm {game_id} --main-menu yes` "
-            f"(or `no`), or undo it with `gameport game undo {game_id}`.",
+            "(or `no`), or `--keep` when it is not about the main menu; or undo it with "
+            f"`gameport game undo {game_id}`.",
             "command": f"gameport game launch {game_id}",
         },
     }

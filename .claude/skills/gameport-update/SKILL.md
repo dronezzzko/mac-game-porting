@@ -47,7 +47,8 @@ mean that CLI call with `--json --non-interactive`.
 4. **Removal only on an explicit request**, confirmed through AskUserQuestion with exactly what is removed, then
    `--confirm <id>`; otherwise the user runs it in Terminal. Read
    [references/switching.md](references/switching.md) whenever removal comes up. Never remove what the default or
-   a game still uses.
+   a game still uses. A game's rollback that would put its pre-switch snapshot back, saved games included, ends
+   with 20 first and is confirmed the same way (references/switching.md).
 5. **Paths come from the user.** A GPTK image path is used only as the user typed, pasted or dragged it, unchanged
    and single-quoted after `--` (each `'` written as `'\''`); otherwise `gptk find` looks in its two fixed places.
    Never search the disk, and never mount or open the image yourself.
@@ -78,19 +79,25 @@ back", "Show versions".
    "${CLAUDE_SKILL_DIR}/../../../bin/gameport" selftest all --engine <engine-id> --require-d3dmetal --json --non-interactive
    ```
 
+   On 84 or 85 the engine is unproven: 84 means the tests rendered without both D3DMetal proof signals, 85 that a
+   test failed. Show the result's `next_step` (a run that keeps the test bottle for its logs), and move no game and
+   not the default to that engine.
+
 4. Switch one thing at a time (references/switching.md). Ask, header "Switch": "Move one game (Recommended)",
    "Make it the default", "Leave it unused". For one game, close it if it runs (`game stop <game-id>`) and run
    `gptk use <gptk-id> --game <game-id>`. A per-game switch runs no self-test: when the engine it names is not the
-   one step 3 proved (the game is on another runtime), run step 3's self-test on it first, and on 85 go back with
-   `gptk rollback --game <game-id>`. Then test the game:
+   one step 3 proved (the game is on another runtime), run step 3's self-test on it first, and on 84 or 85 go back
+   with `gptk rollback --game <game-id>`. Then test the game:
 
    ```
    "${CLAUDE_SKILL_DIR}/../../../bin/gameport" game launch <game-id> --test --diagnose --json --non-interactive
    ```
 
    Ask, header "Screen", "What do you see?": "Main menu", "Something is wrong", "It closed or crashed". "Main menu":
-   keep it with `game confirm <game-id> --main-menu yes`. Anything else: go back with
-   `gptk rollback --game <game-id>`. Then offer the next game, or the default (`gptk use <gptk-id>`).
+   keep it with `game confirm <game-id> --main-menu yes`. Anything else, or a launch that ended with 83 or 84:
+   close the game if it still runs (`game stop <game-id>`), then go back with `gptk rollback --game <game-id>`;
+   a rollback that ends with 20 is asked as references/switching.md says. Then offer the next game, or the
+   default (`gptk use <gptk-id>`).
 
 ### B. A newer Wine runtime
 
@@ -103,7 +110,8 @@ back", "Show versions".
    `runtime rollback`. As the default, `runtime use <runtime-id>` self-tests the new engine first and switches
    nothing on 85. For one game, `runtime use <runtime-id> --game <game-id>` assembles the engine and moves the
    game without a self-test, so prove the engine it names with A.3's self-test before the test launch (leave
-   `--require-d3dmetal` out on a `+none` engine); on 85, `runtime rollback --game <game-id>`.
+   `--require-d3dmetal` out on a `+none` engine); on 84 or 85, `runtime rollback --game <game-id>`. That rollback
+   puts the game's pre-switch snapshot back, so it ends with 20 first: ask as references/switching.md says.
 
 ### C. Show versions
 
@@ -112,7 +120,9 @@ back", "Show versions".
 ### D. Go back
 
 Ask which: the default, or one game. Then `gptk rollback` or `runtime rollback`, with `--game <game-id>` for one
-game. 96 means there is nothing earlier. Test a moved game with the launch in A.4.
+game, after `game stop <game-id>` in case it runs (a running game is refused with 92). 96 means there is nothing
+earlier; 20, that the rollback would put the game's pre-switch snapshot back (references/switching.md). Test a
+moved game with the launch in A.4.
 
 ### E. Remove an old version
 

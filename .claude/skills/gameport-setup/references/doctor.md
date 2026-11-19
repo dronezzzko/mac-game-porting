@@ -18,11 +18,11 @@ prints no JSON), nothing is set up yet: the user runs `cd '<gameport folder>' &&
 | 46 | This account is not an administrator. | An administrator runs `./setup`. |
 | 40 | Not an Apple silicon Mac, macOS older than 15, or run as root. | Stop: gameport cannot run here. As root, the user runs it as their own user instead. |
 | 44 | Free space. | The user frees the space the result names on that volume. |
-| 45 | The gameport root is unsuitable (not on a local APFS or HFS+ volume, inside iCloud Drive, Desktop, Documents or the repository, or with a newline, `"` or `\` in its path). | The user chooses another root on a local APFS volume and runs the setup command the result names, in Terminal. |
+| 45 | The gameport root is unsuitable (not on a local APFS or HFS+ volume, inside iCloud Drive, Desktop, Documents or the repository, or with a newline, `"` or `\` in its path), or it is an existing folder that holds files that are not gameport's, which `evidence` lists. | The user moves those files out of the folder, or chooses another root on a local APFS volume and runs the setup command the result names, in Terminal. |
 | 13, 14 | The GPTK image or its licence. | [gptk-import.md](gptk-import.md). |
-| 15, 16, 26 | Gatekeeper, Files & Folders, the desktop session. | The user, as [hands-on.md](hands-on.md) says. |
+| 16, 26 | Files & Folders, the desktop session. | The user, as [hands-on.md](hands-on.md) says. |
 | 50, 51, 52 | A download failed, a checksum did not match, or a signature is invalid. | The user runs `./setup` again in Terminal: a download resumes, and a mismatching file was already deleted. |
-| 53 | A quarantined file under the root does not match its record. | The user runs `cd '<gameport folder>' && bin/gameport setup --repair` in Terminal. |
+| 53 | A quarantined file under the root does not match its record, or Gatekeeper rejects a file gameport built. | The user runs `cd '<gameport folder>' && bin/gameport setup --repair` in Terminal. |
 | 54, 55 | The GPTK image is wrong, damaged or incomplete. | The user downloads it again from Apple; then [gptk-import.md](gptk-import.md). |
 | 56, 57 | A runtime that is not GPTK-capable, or not pinned. | `gameport runtime list`; moving to a pinned runtime belongs to `/gameport-update`. |
 | 85 | A self-test failed. | Ask, then run the failed test again with its bottle kept, for example `gameport selftest d3d12 --keep-bottle` (or `d3d11`, `media`, `all`), and report what its log says. |

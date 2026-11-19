@@ -21,8 +21,8 @@ gameport game diagnose <id> --json --non-interactive
 
 It sorts the evidence into signals that look good (window seen, D3DMetal loaded, no failure signature) and
 matched failure signatures, and returns `symptom`, `matched` and at most one `proposed_change`. Close a game
-that is still running with `gameport game stop <id>` before a change: a change on a running bottle is refused
-with 92.
+that is still running with `gameport game stop <id>` before a change, an undo or the next launch: each is refused
+with 92 while the bottle runs, also when the game was started from its Finder launcher.
 
 ## 2. Explain and ask
 
@@ -36,7 +36,7 @@ help, and that `gameport game undo <id>` reverts it. Ask with AskUserQuestion, h
 |---|---|
 | a setting: `game set <id> 'KEY=VALUE'` | Run exactly that. Add `--experimental` only if the result marks the setting experimental and the user said yes after hearing that. |
 | a file fix: `game fix <id> apply <fix>` | Run it. It moves files aside inside the bottle's copy, with hashes, and `game fix <id> revert <fix>` restores them. On a game run in place it is refused (37): offer to port the game again as a copy. |
-| a dependency: `game deps <id> add <verb>` | Run it. gameport snapshots the bottle first, and undo restores the snapshot. Only the allowlisted verbs exist. A dependency under a licence (corefonts, vcrun2022, d3dcompiler_47) first ends with 25 and installs nothing: ask about its licence as [hands-on.md](hands-on.md) says under 25, and add `--accept-installer-eula` only after the user's "I accept". |
+| a dependency: `game deps <id> add <verb>` | Run it. gameport snapshots the bottle first, and undo restores the snapshot, so an undo also takes back the saved games made since and asks first (20, see [hands-on.md](hands-on.md)). Only the allowlisted verbs exist. A dependency under a licence (corefonts, vcrun2022, d3dcompiler_47) first ends with 25 and installs nothing: ask about its licence as [hands-on.md](hands-on.md) says under 25, and add `--accept-installer-eula` only after the user's "I accept". |
 | a check: `selftest media`, `runtime verify --deep` or `gptk verify --repair` | Ask, run it, report what it found, then collect again. |
 | a step for the user (for example code 12 for Rosetta, 13 for GPTK, 16 for Files & Folders) | Explain it with [hands-on.md](hands-on.md) and the exact command; launch again after the user says it is done. |
 | wait (`first-run-translation`) | The first start after an engine install can take about two minutes while Rosetta translates the media libraries. Launch once more without changing anything. |
@@ -52,16 +52,19 @@ prompt.
 Launch again with exactly the same command as before, then ask "What do you see now?" with "Main menu", "Better,
 not there yet", "Same as before" and "Worse". When the problem was not about reaching the menu (no sound, wrong
 colours, controls), "Fixed" takes the place of "Main menu". The process, the window and the D3DMetal proof in the
-result count too, but the user's answer decides.
+result count too, but the user's answer decides. `--main-menu yes` records that the user saw the main menu, so
+pass it only when they said so; a problem that is not about the menu never gets `--main-menu no`. `game confirm`
+works while the game runs; an undo does not.
 
 | Answer | Command | Then |
 |---|---|---|
 | Main menu | `game confirm <id> --main-menu yes` | Done: the change is kept. |
-| Better, not there yet | `game confirm <id> --main-menu no` | The change is kept, and the menu is recorded as not reached yet. Collect again. |
-| Same as before, or Worse | `game undo <id>` | The change is undone. Collect again. |
+| Fixed (a problem not about the menu) | `game confirm <id> --keep` | Done: the change is kept; the recipe's main-menu verdict stays as it was. |
+| Better, not there yet | `game confirm <id> --main-menu no` when the problem is reaching the menu, otherwise `game confirm <id> --keep` | The change is kept; with `--main-menu no` the menu is recorded as not reached yet. Collect again. |
+| Same as before, or Worse | `game stop <id>` if the game still runs, then `game undo <id>` | The change is undone. Collect again. On 20 the undo puts a snapshot back: ask as [hands-on.md](hands-on.md) says under 20. |
 
 If the CLI refuses a change with 94, an earlier change still waits for its verdict: launch, ask, and keep or undo
-it as above before anything new.
+it as above (closing the game first for an undo) before anything new.
 
 ## 5. Stop
 

@@ -246,7 +246,8 @@ def _pending(game_id: str, next_command: str) -> dict[str, Any]:
         "result": ledger.PENDING,
         "next_step": {
             "text": f"Launch the game, then keep the change with `gameport game confirm {game_id} "
-            f"--main-menu yes` (or `no`), or revert it with `gameport game undo {game_id}`.",
+            "--main-menu yes` (or `no`), or `--keep` when it is not about the main menu; or revert it with "
+            f"`gameport game undo {game_id}`.",
             "command": next_command,
         },
     }

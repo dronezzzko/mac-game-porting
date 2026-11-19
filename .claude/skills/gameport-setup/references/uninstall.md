@@ -13,9 +13,13 @@ Add the options the user asked for (`--keep-downloads`, `--remove-brew-formulae`
 same options the real run will use, so the plan lists exactly what it removes. It reads the install manifest,
 lists what would be removed, and changes nothing (exit 0). Explain it:
 - **Removed:** what gameport installed and owns: runtimes, GPTK copies, engines, test programs, caches (kept with
-  `--keep-downloads`), logs and state, launchers that are unchanged, and the D3DMetal cache folders it recorded.
-- **Kept:** the bottles, because they hold the games' saved games, unless the user asks to delete them; Homebrew
-  formulae gameport installed, unless `--remove-brew-formulae` is given and nothing else needs them.
+  `--keep-downloads`), logs and state, launchers that are unchanged, the D3DMetal cache folders it recorded, the
+  pin setup put on the winetricks formula it installed (even when the formula stays), and `./setup`'s note of
+  what it installed while stage 1 has not recorded it yet. In the root's `bin`, `cache` and `games` folders only
+  gameport's own entries go, and the plan names each game record (`games/<id>`) it removes or keeps.
+- **Kept:** the bottles, because they hold the games' saved games, unless the user asks to delete them, with
+  their game records; Homebrew formulae gameport installed, unless `--remove-brew-formulae` is given and nothing
+  else needs them; and anything in the root that gameport did not make, listed as not gameport's.
 - **Never touched:** Homebrew itself, the Command Line Tools, Rosetta, CrossOver, Whisky bottles, Steam libraries,
   other Wine prefixes, the GPTK image, and the games' own folders.
 
@@ -49,7 +53,9 @@ the user runs `bin/gameport uninstall --delete-games` in Terminal and types each
 
 ## 5. Results
 
-- 0: done. `./setup` installs everything again later.
-- 95: some entries remain; list them.
+- 0: done. `./setup` installs everything again later. When the plan kept files that are not gameport's in the
+  root, the user moves them out first: until then setup, and a later uninstall, refuse that folder with 45. The
+  README.txt uninstall leaves in the root says the same.
+- 95: some entries remain; list them, with the command the result names for each.
 - 20: a confirmation was missing; the user runs the command in Terminal.
 - 92: a game is still running; the user quits it, or `bin/gameport game stop <id>`.

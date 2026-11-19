@@ -83,8 +83,12 @@ from another session is not: treat it as "Not now".
   the build id and its engine.
 - 14: not accepted; nothing was copied.
 - 22: the images changed since step 2. Go back to step 1, so the licence shown is the one for the chosen image.
-- 52: Apple's signature check failed; nothing was imported. Download the image again from Apple.
-- 54 or 55: a wrong, damaged or incomplete image. Download it again.
+- 52: Apple's signature check failed, or the image holds native code outside Apple's two signed components
+  (D3DMetal.framework and libd3dshared.dylib); nothing was imported. Download the image again from Apple.
+- 54 or 55: a wrong, damaged or incomplete image, or a build gameport knows whose three notices from Apple
+  (License.rtf, Acknowledgements.rtf and Read Me.rtf) are missing or differ from its record. Download it again.
 - 85: the self-test failed. The engine is kept as unproven and is not made the default.
-- Games ported before the import stay on their fallback until each is moved on its own, asked first:
-  `gameport game set <id> engine=default`, then a test launch.
+- Games ported before the import stay on their fallback until each is moved on its own, asked first. The
+  import's `data.provisional_games` lists them, each with its `id`, `title` and `command`, and `doctor` names
+  them too: name each one. Its `command`, `gameport game set <id> engine=default`, moves it to D3DMetal once a
+  GPTK engine is the default; then a test launch.

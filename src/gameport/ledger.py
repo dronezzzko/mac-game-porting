@@ -85,8 +85,9 @@ def require_no_pending(state: Any, bottle_id: str) -> None:
         "CONFLICT",
         f"{describe(entry)} has no verdict yet: keep it or undo it before the next change",
         next_step={
-            "text": f"Keep it with `gameport game confirm {bottle_id} --main-menu yes` (or `no`), or revert "
-            f"it with `gameport game undo {bottle_id}`.",
+            "text": f"Keep it with `gameport game confirm {bottle_id} --main-menu yes` (or `no`), or "
+            "`--keep` when it is not about the main menu; or revert it with "
+            f"`gameport game undo {bottle_id}`.",
             "command": f"gameport game undo {bottle_id}",
         },
         evidence=[f"{describe(entry)} made at {entry.get('at')}"],

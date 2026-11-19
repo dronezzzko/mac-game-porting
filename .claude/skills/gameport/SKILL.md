@@ -70,8 +70,10 @@ stop <id>` below mean that CLI call with `--json --non-interactive`.
    flag only as [references/hands-on.md](references/hands-on.md) says under 25, after the user's "I accept".
    This skill never deletes on its own: a bottle holds the game's saved games. Only when the
    user asks for a deletion, pass `--confirm <id>`, and only after the explicit yes to an AskUserQuestion that names
-   exactly what is deleted. A timeout, a dismissed question or an unclear answer is a no; then give the exact
-   Terminal command.
+   exactly what is deleted. An undo that puts a snapshot back (`game undo` ending with 20) takes the saved games
+   back too: pass `--confirm <id>` to it only after the explicit yes to an AskUserQuestion that names what rolls
+   back, as references/hands-on.md says under 20. A timeout, a dismissed question or an unclear answer is a no;
+   then give the exact Terminal command.
    `--yes` approves the plan shown, never a licence or a deletion.
 9. **Never** run `./setup`, `setup`, sudo, `uninstall`, a `remove` verb, `xattr` or `spctl`, and never change a
    macOS security setting.
@@ -93,10 +95,15 @@ stop <id>` below mean that CLI call with `--json --non-interactive`.
 - **0**: give a five-line summary: what was found (folder or installer, and its type); the main executable and
   whether it is 32- or 64-bit; the graphics API and the backend gameport would use; the store, DRM and anti-cheat
   markers; the verdict and its reason. Verdict `info`: go to step 2. Any other verdict: read
-  [references/verdicts.md](references/verdicts.md) when explaining it, then ask before going on.
+  [references/verdicts.md](references/verdicts.md) when explaining it, then ask before going on. When
+  `next_step.command` is `./setup`, no engine is installed yet, so every port, a plan included, stops with 93: say
+  so, give `cd '<gameport folder>' && ./setup` for the user's own Terminal (rule 9: never run it), ask "Done" or
+  "Stop", and go to step 2 after "Done".
 - **35, 38, 34**: give the plain verdict from references/verdicts.md and stop.
 - **30, 31, 32, 33**: explain the problem (30 lists `readings_tried`; 31 names the type, for example a disk image
-  the user opens in Finder first, or an archive they extract), then ask for the path again as in rule 1.
+  the user opens in Finder first, an archive they extract, or a file that is not the game, such as a document, a
+  `.dll` or a script; 33 names a place gameport refuses, such as a system folder, the home folder or a folder that
+  holds the gameport root), then ask for the path again as in rule 1.
 - **16**: macOS denied access (Files & Folders); explain it, and run the same command after the user says done.
 - **22**: offer the `choices`. A chosen main executable goes to `port` as `--exe '<relpath>'`; a chosen reading of
   the path replaces the path.
@@ -114,7 +121,10 @@ Add the options chosen so far (`--exe '<relpath>'`, `--allow-foreign-source`) an
 source, copy or in-place, size, bottle, engine, backend, verdict and every warning. When GPTK is not imported, say
 plainly that D3DMetal is not available and which fallback the game gets. Ask, header "Plan": "Go ahead
 (Recommended)", "Change something", "Stop", plus "Import GPTK first" when GPTK is not imported (then follow
-references/gptk-import.md and plan again). For "Change something", ask what to change and plan again.
+references/gptk-import.md and plan again). For "Change something", ask what to change and plan again. On **24**
+here, links in the game folder lead out of it, dangle or loop (`data.links`): say so, never call it another Wine
+prefix, and ask "Leave them out (Recommended)", which adds `--allow-foreign-source` and leaves them out of the
+copy, or "Stop".
 
 ### 3. Port
 
@@ -161,8 +171,10 @@ proposal and when to stop.
 5. Launch again with the same command as the first launch, then ask "What do you see now?": "Main menu", "Better,
    not there yet", "Same as before", "Worse".
 6. "Main menu": `game confirm <id> --main-menu yes` keeps the change; go to Finish. "Better, not there yet":
-   `game confirm <id> --main-menu no` keeps it and records that the menu is not reached yet; back to 1. "Same as
-   before" or "Worse": `game undo <id>`; back to 1.
+   `game confirm <id> --main-menu no` keeps it and records that the menu is not reached yet (for a problem that is
+   not about the menu, `game confirm <id> --keep`, which records no menu verdict); back to 1. "Same as before" or
+   "Worse": `game stop <id>`, since the game may still run, then `game undo <id>`; back to 1. When the undo ends
+   with 20, it would put a snapshot back, saved games included: ask as references/hands-on.md says under 20.
 7. After 5 undone changes, or when nothing more is proposed, stop: say plainly that the game does not run yet,
    give the evidence folder from `game logs <id> --path`, and list what is left as change-loop.md says.
 

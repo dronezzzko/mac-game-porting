@@ -27,8 +27,10 @@ for the user's Terminal is it an absolute path without the `..` parts. Short for
 
 ## Rules that always hold
 
-1. **Only documented settings.** Offer only the keys `game settings <id>` lists for this game, with their exact
-   value spelling; [references/settings.md](references/settings.md) explains each one (read it when you map the
+1. **Only documented settings.** Offer only the keys `game settings <id>` lists for this game with `available`
+   true, and of a key with `values`, only the values whose own `available` is true, in their exact spelling. For a
+   key or value that is not available, say why in plain words from its `reasons` instead of offering it: `game set`
+   refuses it with 2. [references/settings.md](references/settings.md) explains each one (read it when you map the
    user's goal to a setting). Never invent a key, set an environment variable or registry value by hand, or edit
    anything in the bottle or the game folder.
 2. **One setting per change, asked first.** Ask with AskUserQuestion before every `game set` or `game unset`;
@@ -46,8 +48,8 @@ for the user's Terminal is it an absolute path without the `..` parts. Short for
    failed.
 7. **Ask with AskUserQuestion**, never in plain text: at most four options, and wait for the answer.
 8. **Never** run `./setup`, `setup`, sudo, `uninstall`, a `delete` or `remove` verb, `xattr` or `spctl`, and never
-   pass a licence flag or `--confirm`. Read [references/hands-on.md](references/hands-on.md) when a result has a
-   code from 10 to 26.
+   pass a licence flag. `--confirm <id>` goes only on a `game undo` that ended with 20, after the user's explicit
+   yes (step 5). Read [references/hands-on.md](references/hands-on.md) when a result has a code from 10 to 26.
 9. **The root the CLI picks.** Never pass `--root` or set `GAMEPORT_ROOT`: every call works in the root the
    CLI resolves by itself. When a game or a step is not found there, say so and stop; never look for it in
    another root.
@@ -66,13 +68,13 @@ with none, suggest `/gameport` with the game's folder first.
 "${CLAUDE_SKILL_DIR}/../../../bin/gameport" game settings <id> --json --non-interactive
 ```
 
-It gives each setting's current value, default, allowed values and status. `game history <id>` shows what was
-changed before, and whether a change is still pending: settle a pending change first (launch, then keep or undo
-as in step 5).
+It gives each setting's current value, default, allowed values and status, and whether it is `available` in this
+bottle, with `reasons` when it is not. `game history <id>` shows what was changed before, and whether a change is
+still pending: settle a pending change first (launch, then keep or undo as in step 5).
 
 ### 3. Choose one setting
 
-Map the user's goal to one listed setting (references/settings.md), for example:
+Map the user's goal to one available setting (references/settings.md), for example:
 - see the frame rate: `hud.enabled`; smoother or capped: `d3dmetal.max_fps`;
 - sharper or faster in a game that offers DLSS: `d3dmetal.metalfx`, then DLSS in the game's own settings;
 - ray tracing: `d3dmetal.raytracing`; a game that wants AVX: `cpu.advertise_avx`;
@@ -97,11 +99,13 @@ with the key and value from step 3, plus `--experimental` when rule 3 applies.
 "${CLAUDE_SKILL_DIR}/../../../bin/gameport" game launch <id> --json --non-interactive
 ```
 
-Ask, header "Result", "How is the game with this change?": "Keep it" (better, or as wanted), "Undo it" (the same,
-worse or broken), "Look again" (launch once more first).
-- "Keep it": `game confirm <id> --main-menu yes` keeps the change.
-- "Undo it": `game undo <id>` reverts it.
-- "Look again": launch again with the same command, then ask again.
+The launch returns while the game runs. Ask, header "Result", "How is the game with this change?": "Keep it"
+(better, or as wanted), "Undo it" (the same, worse or broken), "Look again" (launch once more first).
+- "Keep it": `game confirm <id> --keep` keeps the change and leaves the recipe's main-menu verdict as it is.
+- "Undo it": `game stop <id>`, since the game may still run, then `game undo <id>` reverts it. When the undo ends
+  with 20, it would put a snapshot back, saved games included: ask as references/hands-on.md says under 20.
+- "Look again": `game stop <id>`, since a second launch is refused with 92 while the first runs, then launch again
+  with the same command and ask again.
 
 Then go back to step 3 for the next goal, one setting at a time.
 
@@ -109,7 +113,8 @@ Then go back to step 3 for the next goal, one setting at a time.
 
 List what was changed and kept, and what was undone (`game history <id>`). Say how to go back later: the last
 change with `/gameport-tune <id> undo`, or one setting to its default the same way, which asks and then runs
-`game unset <id> <key>`.
+`game unset <id> <key>`. When the last change installed a dependency, moved the game to another Wine runtime or
+restored a snapshot, its undo puts a snapshot back, saved games included, and asks first (20).
 
 ## Reference files
 

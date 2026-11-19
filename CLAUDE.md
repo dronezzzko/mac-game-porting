@@ -31,12 +31,13 @@ docs/research/FACTS.md. The Tier C check for the user is docs/ACCEPTANCE.md (pen
 - Apple files (GPTK, D3DMetal, anything from the image) are never committed, modified, re-signed or re-hosted.
 - Every process and every file change goes through `src/gameport/host.py` (`ctx.host.run`, `ctx.host.spawn`
   and its guarded writers). Unit tests use FakeHost and real temp folders, never Wine, brew, sudo or the network.
-- No sudo; never `xattr -d`, `xattr -c` or `spctl` (the deny rules in `.claude/settings.json`). Its ask rules
-  prompt the user for every licence flag and destructive confirmation; never try to route around them.
+- No sudo, `xattr` or `spctl` in any spelling (the deny rules in `.claude/settings.json`), and never `./setup`.
+  Its ask rules prompt the user for `./setup`, every licence flag and every destructive confirmation. The rules
+  match command text only; never try to route around them.
 - Licence flags (`--accept-gptk-license`, `--agree-rosetta-license`, `--accept-installer-eula`) and a destructive
   `--confirm <id>` only after the user's explicit yes in an AskUserQuestion in this session that showed the
-  licence scope and the full text's path, or exactly what gets deleted. A timeout is a no; `--yes` approves
-  plans only.
+  licence scope and the full text's path, or exactly what gets deleted or rolled back (an undo that puts a
+  snapshot back takes the saved games back too). A timeout is a no; `--yes` approves plans only.
 - Python 3.9.6 standard library only: `from __future__ import annotations` first, no `match`, no runtime
   `X | Y`. Stage 0 (`setup`, `bin/gameport`) is POSIX sh calling base-OS tools by absolute path.
 - `data/exit-codes.json` is the single source of exit codes. After a change, paste the output of
