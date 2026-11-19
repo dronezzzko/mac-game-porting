@@ -173,9 +173,11 @@ class GameWorld(World):
     def game_dir(self) -> str:
         return os.path.join(layout.bottle_games_dir(self.root, GAME), FOLDER)
 
-    def system(self, *, rosetta: bool = True) -> None:
-        """Rosetta, sw_vers, getconf, ps and log show, as the target Mac answers them."""
+    def system(self, *, rosetta: bool = True, session: str = "Aqua") -> None:
+        """Rosetta, sw_vers, getconf, ps, log show and the launchd session (Aqua in the desktop, build-65), as
+        the target Mac answers them."""
         host = self.host
+        host.add([system.LAUNCHCTL, "managername"], stdout=f"{session}\n")
         if rosetta:
             host.add(ARCH, 0).add(PKG, 0, stdout=ROSETTA_RECEIPT)
         else:

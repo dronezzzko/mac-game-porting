@@ -140,10 +140,12 @@ def check_gptk(ctx: Any, record: dict[str, Any], doc: dict[str, Any]) -> None:
 
 
 def preflight(ctx: Any, record: dict[str, Any], doc: dict[str, Any], previous: dict[str, Any]) -> dict:
-    """Every check of the run flow's step 1, in order: Rosetta (12), the engine (93, 53, 90), GPTK when the
-    recipe needs D3DMetal (13), a ready bottle (94) that is not running (92), the isolation rule (80) and
-    free space (44); then the notice that a changed macOS build makes the first start slow."""
+    """Every check of the run flow's step 1, in order: the desktop session, since a game window cannot open
+    over SSH (26), Rosetta (12), the engine (93, 53, 90), GPTK when the recipe needs D3DMetal (13), a ready
+    bottle (94) that is not running (92), the isolation rule (80) and free space (44); then the notice that a
+    changed macOS build makes the first start slow."""
     state = ctx.state
+    system.require(system.session(ctx.host), warn=True)
     rosetta(ctx.host)
     quarantined = check_engine(ctx, record)
     check_gptk(ctx, record, doc)

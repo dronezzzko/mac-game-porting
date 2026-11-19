@@ -332,6 +332,25 @@ class PreflightTest(unittest.TestCase):
         code, env, _ = self.w.cli("--json", "game", "launch", GAME, "--from-launcher")
         self.assertEqual((code, env["name"]), (12, "NEEDS_ROSETTA_LICENSE"))
 
+    def test_outside_the_desktop_session_is_26(self) -> None:
+        """A game window opens only in the Mac's desktop (Aqua) session, not over SSH (rel-15): every mode
+        stops at 26 before the game starts, instead of an 83 after the whole deadline or a false start."""
+        self.w.system(session="Background")
+        self.w.spawn_game(hangs=True)
+        self.w.peers()
+        for mode in ({}, {"test": True}, {"test": True, "diagnose": True}):
+            with self.subTest(**mode):
+                err = failure(launch.launch_game, self.w.ctx, GAME, **mode)
+                self.assertEqual((err.name, err.code), ("NEEDS_GUI_SESSION", 26))
+                self.assertIn("not the Mac's desktop session", err.message)
+        code, env, _ = self.w.cli(
+            "game", "launch", GAME, "--test", "--diagnose", "--json", "--non-interactive"
+        )
+        self.assertEqual((code, env["name"]), (26, "NEEDS_GUI_SESSION"), env)
+        self.assertIn("desktop session", env["next_step"]["text"])
+        self.assertEqual(self.w.spawned(), [], "the game is not started")
+        self.assertEqual(runlogs.stamps(self.w.root, GAME), [], "no run folder is made")
+
     def test_gptk_required_on_a_none_engine_is_13(self) -> None:
         w = GameWorld(self, engine=NONE_ENGINE)
         w.system()

@@ -1,8 +1,8 @@
 """Installers through `gameport port` (DESIGN 7.5, 14.2): staging every part in the bottle, the installer's
-own window without a terminal (19, then --resume), silent runs and their EULA (25, recorded from the staged
-copy), Inno Setup's exit codes (81), no new program (81), a stalled dialog (19 with the titles), the deadline
-(86, dirty, rerun), and finding the main program among the new files. The PortHost plays Wine; a spawn hook
-plays the installer."""
+own window without a terminal (19, then --resume) and outside the desktop session (26), silent runs and their
+EULA (25, recorded from the staged copy), Inno Setup's exit codes (81), no new program (81), a stalled dialog
+(19 with the titles), the deadline (86, dirty, rerun), and finding the main program among the new files. The
+PortHost plays Wine; a spawn hook plays the installer."""
 
 from __future__ import annotations
 
@@ -21,12 +21,20 @@ from tests.support import pebuilder as b
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
 from tests.unit.portkit import D3D9_32, D3D11, INNO, MSI, NSIS, PortWorld, installs, read_json, write_game
 
-from gameport import installer, layout, ledger, port_state, steps
+from gameport import installer, layout, ledger, port_state, steps, system
 
 GAME = {"Game.exe": D3D11, "Game_Data/level.assets": b"x" * 64}
 
 
 class InstallerWorld(PortWorld):
+    """A PortWorld whose Mac answers `launchctl managername` with `session` (Aqua in the desktop, build-65);
+    change self.session["stdout"] to move to another session for the next command."""
+
+    def __init__(self, test: unittest.TestCase, *, session: str = "Aqua", **options: Any) -> None:
+        super().__init__(test, **options)
+        self.session = {"argv_prefix": [system.LAUNCHCTL, "managername"], "stdout": f"{session}\n"}
+        self.scenarios.append(self.session)
+
     def setup(self, data: bytes = INNO, *, name: str = "setup_game.exe", parts: int = 1) -> str:
         folder = os.path.join(self.base, "Downloads")
         files = {
@@ -296,6 +304,30 @@ class InstallerOutcomeTest(unittest.TestCase):
         self.assertEqual((code, env["name"]), (2, "USAGE"))
         code, env, _ = self.p.port("--plan-only", "--installer", "--", setup)
         self.assertEqual((code, env["data"]["installer"]["type"]), (0, "unknown"))
+
+
+class DesktopSessionTest(unittest.TestCase):
+    """An installer's window opens only in the Mac's desktop (Aqua) session, not over SSH (rel-15):
+    outside it a window run stops at 26 before the installer starts, with or without a terminal, instead
+    of 19 for a window that never opens or a wait until the deadline (86) that marks the bottle dirty."""
+
+    def test_a_window_run_outside_the_desktop_session_is_26(self) -> None:
+        p = InstallerWorld(self, session="Background")
+        setup = p.setup()
+        p.installer_runs(hangs=True)
+        for argv, stdin in ((("--yes", "--", setup), None), (("--resume", "game"), "")):
+            with self.subTest(argv=argv, terminal=stdin is not None):
+                code, env, _ = p.port(*argv, stdin=stdin)
+                self.assertEqual((code, env["name"], env["step"]), (26, "NEEDS_GUI_SESSION", "install"), env)
+                self.assertIn("not the Mac's desktop session", env["message"])
+        self.assertEqual(p.spawned(), [], "the installer is not started")
+        self.assertEqual(p.clock.slept, 0.0, "nothing waits for a window that cannot open")
+        self.assertEqual(p.record("game")["installer"]["state"], "staged")
+        self.assertEqual(p.bottle("game")["state"], "ready")
+        p.session["stdout"] = "Aqua\n"
+        code, env, _ = p.port("--resume", "game")
+        self.assertEqual((code, env["name"]), (19, "NEEDS_INSTALLER_WINDOW"), env)
+        self.assertEqual(len(p.spawned()), 1, "from the desktop session the installer starts")
 
 
 class MainProgramTest(unittest.TestCase):

@@ -1,9 +1,10 @@
 """Running a game's installer in its bottle (DESIGN 7.5). Every part with the installer's stem (setup_x.exe
 plus setup_x-1.bin) is cloned into prefix/drive_c/gameport/installers/<id>/ and run from there, never from the
-user's folder. The installer's own window is the default, so the user sees the vendor's licence; without a
-terminal it starts detached and the port stops with NEEDS_INSTALLER_WINDOW (19) until `port --resume <id>`.
---silent uses the type's documented switches and needs the user's EULA acceptance (25, checked by the plan),
-recorded with the sha256 of the staged copy it runs.
+user's folder. The installer's own window is the default, so the user sees the vendor's licence; that window
+opens only in the desktop session, so elsewhere (over SSH) the port stops with NEEDS_GUI_SESSION (26) before
+the installer starts. Without a terminal it starts detached and the port stops with NEEDS_INSTALLER_WINDOW
+(19) until `port --resume <id>`. --silent uses the type's documented switches and needs the user's EULA
+acceptance (25, checked by the plan), recorded with the sha256 of the staged copy it runs.
 
 Success is a new main program, not an exit code (installer_exe.py); Inno Setup's fatal (1, 3, 4, 7, 8) and
 cancel (2, 5) codes are INSTALLER_FAILED (81, rel-02). A silent run whose drive_c stops growing while a
@@ -17,7 +18,7 @@ import os
 import time
 from typing import Any
 
-from gameport import bottle, filetree, gptk_license, layout, port_copy, port_state, winerun
+from gameport import bottle, filetree, gptk_license, layout, port_copy, port_state, system, winerun
 from gameport.errors import GameportError
 from gameport.host import CP, RunResult
 from gameport.log import redact, utc_iso
@@ -330,6 +331,8 @@ def run(ctx: Any, record: dict[str, Any], before: list[str]) -> int | None:
             _wait_earlier(ctx, record, current)
             rc = None
         else:
+            if info["run"] == "window":
+                system.require(system.session(ctx.host), warn=True)
             if current["state"] == bottle.DIRTY or info.get("state") == "timeout":
                 winerun.stop_server(ctx.state, current)
             record_eula(ctx, record)
