@@ -135,6 +135,13 @@ def image_license_sha256(path: str) -> str | None:
     return None if resource is None else resource.sha256
 
 
+def printable(text: str) -> str:
+    """The licence text with every control character but newline and tab removed (carriage returns become
+    newlines): the text comes from the image, and an escape sequence in it must not drive the terminal."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return "".join(c for c in text if c in "\n\t" or not (ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0))
+
+
 def acceptances(root: str) -> list[dict[str, Any]]:
     path = layout.licenses_json(root)
     if not os.path.isfile(path):
@@ -194,7 +201,8 @@ def accept(
                 },
                 data=data,
             )
-        full = [lic.text.rstrip(), ""] if lic.text.strip() else []
+        text = printable(lic.text)
+        full = [text.rstrip(), ""] if text.strip() else []
         lines = [*full, *scope, f"The full text is in {shown}.", *extra]
         if not ctx.ui.confirm_word(ACCEPT_WORD, "\n".join(lines), error_name="NEEDS_GPTK_LICENSE"):
             raise GameportError(

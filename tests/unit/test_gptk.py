@@ -21,6 +21,7 @@ from unittest import mock
 
 from tests.support.pebuilder import build_pe
 from tests.support.tmproots import make_dir, make_roots
+from tests.unit import test_runtime
 from tests.unit.gamekit import EXE, INSPECTION, TITLE
 from tests.unit.test_runtime import (
     DITTO,
@@ -740,6 +741,14 @@ class LicenseTextTest(GptkCase):
         shown = self.shown("no\n", accepted=False)
         self.assertLess(shown.index(LICENSE_TEXT.strip()), shown.index("read it in full before accepting"))
         self.assertEqual(self.attaches(), [], "nothing mounted")
+
+    def test_control_characters_in_the_text_never_reach_the_terminal(self) -> None:
+        hostile = "SOFTWARE LICENSE\x1b[2J\x1b[H AGREEMENT\x07\tclause\r\nend\n"
+        with mock.patch.object(test_runtime, "LICENSE_TEXT", hostile):
+            shown = self.shown("no\n", accepted=False)
+        self.assertNotIn("\x1b", shown)
+        self.assertNotIn("\x07", shown)
+        self.assertIn("SOFTWARE LICENSE[2J[H AGREEMENT\tclause", shown)
 
     def test_the_flag_shows_only_where_the_text_is(self) -> None:
         self.ctx = make_ctx(self.host, self.r, interactive=True, json_mode=False)
