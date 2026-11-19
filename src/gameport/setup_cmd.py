@@ -87,6 +87,7 @@ def summary(ctx: Any, stage: Stage1, engines: EngineSteps, result: dict[str, Any
         "default_engine": defaults.current(ctx.state),
         "gptk": engines.status_now(),
         "warnings": engines.warnings,
+        "provisional_games": engines.provisional,
     }
 
 

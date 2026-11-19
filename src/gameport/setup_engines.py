@@ -9,7 +9,7 @@ engine stays unproven and is never made the default; setup then ends with SELFTE
 step never overrides a proven default the user chose: a GPTK engine, or +none chosen over a GPTK engine.
 
 A --gptk PATH that names no GPTK image stops a real run before its first step, and the dry run and the check
-say so.
+say so. After an import, setup names each game still on a provisional backend with the change that moves it.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ class EngineSteps:
         self.host, self.state, self.root = stage.host, stage.state, stage.root
         self.status: dict[str, Any] | None = None
         self.warnings: list[str] = []
+        self.provisional: list[dict[str, Any]] = []
 
     def engine_for(self, gid: str | None) -> str:
         return layout.engine_id(self.stage.runtime_id, gid)
@@ -121,7 +122,23 @@ class EngineSteps:
         self.warnings += result["warnings"]
         for line in result["warnings"]:
             self.ctx.ui.warn(line)
+        self.provisional = list(result.get("provisional_games") or [])
+        self.show_provisional()
         return str(result["gptk"])
+
+    def show_provisional(self) -> None:
+        """DESIGN 6.6: the games ported before this import that still play on a fallback, each with the one
+        change that moves it to the default engine, which setup's last step makes the proven GPTK engine."""
+        if not self.provisional:
+            return
+        self.ctx.ui.out(
+            f"{len(self.provisional)} game(s) ported before GPTK was imported still play on DXVK or vkd3d, "
+            "and nothing moves them by itself. When setup has finished, move each one with one recorded, "
+            "reversible change, then test-launch it:"
+        )
+        for game in self.provisional:
+            name = f"{game['title']} ({game['id']})" if game.get("title") else game["id"]
+            self.ctx.ui.out(f"  {name}: {game['command']}")
 
     def _protect(self, gid: str) -> None:
         """Quarantine off and write bits off again on a verified copy (what `gptk verify --repair` does)."""
