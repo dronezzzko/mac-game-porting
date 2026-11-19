@@ -18,10 +18,12 @@ allowed-tools:
 
 What the user asked: $ARGUMENTS
 
-The CLI is "${CLAUDE_SKILL_DIR}/../../../bin/gameport" (always double-quoted), the repository's own tool; it makes
-every change. The gameport folder is ${CLAUDE_SKILL_DIR}/../../..: in commands for the user's Terminal, write it
-as an absolute path without the `..` parts. Short forms such as `game settings <id>` below mean that CLI call with
-`--json --non-interactive`.
+The CLI is "${CLAUDE_SKILL_DIR}/../../../bin/gameport" (always double-quoted), the repository's own tool; it
+makes every change. Run it in exactly that spelling, `..` parts included, never by an absolute path or as
+bin/gameport from the repository: this skill's permissions match only that spelling, so any other one makes
+the user approve every call. The gameport folder is ${CLAUDE_SKILL_DIR}/../../..; only in commands written out
+for the user's Terminal is it an absolute path without the `..` parts. Short forms such as `game settings
+<id>` below mean that CLI call with `--json --non-interactive`.
 
 ## Rules that always hold
 
@@ -46,6 +48,9 @@ as an absolute path without the `..` parts. Short forms such as `game settings <
 8. **Never** run `./setup`, `setup`, sudo, `uninstall`, a `delete` or `remove` verb, `xattr` or `spctl`, and never
    pass a licence flag or `--confirm`. Read [references/hands-on.md](references/hands-on.md) when a result has a
    code from 10 to 26.
+9. **The root the CLI picks.** Never pass `--root` or set `GAMEPORT_ROOT`: every call works in the root the
+   CLI resolves by itself. When a game or a step is not found there, say so and stop; never look for it in
+   another root.
 
 ## Flow
 
