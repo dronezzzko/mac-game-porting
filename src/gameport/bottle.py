@@ -127,7 +127,8 @@ def require_ready(record: dict[str, Any]) -> None:
 def locked(state: Any, bottle_id: str, *, shared: bool = False, command: str = "gameport") -> Iterator[None]:
     """The bottle's lock (exclusive to change it, shared to launch it), taken once per process: a function
     that runs under a caller's lock takes it again without blocking itself (two flocks in one process
-    conflict)."""
+    conflict). A change while a game started from its Finder launcher runs is BOTTLE_BUSY (92), as when the
+    game runs without it (_launch_refusal); other conflicts are LOCKED (91)."""
     key = os.path.join(os.path.realpath(state.root), bottle_id)
     held = _held.get(key)
     if held is not None:
@@ -141,12 +142,43 @@ def locked(state: Any, bottle_id: str, *, shared: bool = False, command: str = "
         finally:
             held[1] -= 1
         return
-    with state.bottle_lock(bottle_id, shared=shared, command=command):
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(state.bottle_lock(bottle_id, shared=shared, command=command))
+        except GameportError as err:
+            if not shared and err.name == "LOCKED":
+                _launch_refusal(state, bottle_id, command, err)
+            raise
         _held[key] = [shared, 1]
         try:
             yield
         finally:
             _held.pop(key, None)
+
+
+def _launch_refusal(state: Any, bottle_id: str, command: str, refused: GameportError) -> None:
+    """Raise the right error for an exclusive lock refused while only launches hold the bottle, which a shared
+    lock that can still be had shows (build-120): a game started from its Finder launcher keeps the lock until
+    it quits, so while the wineserver is up that is BOTTLE_BUSY (92) with `game stop`, and otherwise LOCKED
+    (91) naming the launch, since the lock file names only the last exclusive holder. Returns when a change
+    command holds the lock (or the probe fails): `refused` stands."""
+    try:
+        with state.bottle_lock(bottle_id, shared=True, command=command):
+            record = try_load(state, bottle_id)
+            if record is not None:
+                winerun.ensure_idle(state, record)
+    except GameportError as err:
+        if err.name == "BOTTLE_BUSY":
+            raise
+        return
+    raise GameportError(
+        "LOCKED",
+        f"the bottle {bottle_id} is open for launching; it cannot change now",
+        evidence=["held by a launch (a shared lock); the bottle's wineserver is down"],
+        next_step="Close the game launcher's alert if one is open, or wait for the launch to finish, then "
+        "rerun.",
+        data=refused.data,
+    )
 
 
 def check_exe(exe: str) -> None:

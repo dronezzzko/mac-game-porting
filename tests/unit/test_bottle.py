@@ -7,12 +7,16 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from typing import Any
 
 from tests.support.tmproots import tree_snapshot
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE, World, write_text
+from tests.unit.gamekit import FOLDER, GAME, GameWorld
 
-from gameport import bottle, changes, layout, ledger, steps, winerun
+from gameport import bottle, changes, layout, ledger, recipe, steps, winerun
 from gameport.errors import GameportError
+
+FIX = "intro-aside"
 
 
 def argv_tail(call: dict) -> list[str]:
@@ -269,6 +273,98 @@ class BusyAndLockTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, 91)
         self.assertIn("another gameport", caught.exception.evidence[0])
         changes.undo_last(self.w.ctx, "demo")
+
+
+def _add_fix(doc: dict[str, Any]) -> None:
+    videos = f"{FOLDER}_Data/StreamingAssets/**/*.mp4"
+    doc["fixes"].append({"id": FIX, "op": "move-aside", "from_glob": videos, "applied": False, "files": [],
+                         "reason": "the intro videos", "offer_on": ["video-decode-missing"],
+                         "source": None})  # fmt: skip
+
+
+class LauncherLockTest(unittest.TestCase):
+    """A change while a game started from its Finder launcher runs (CR-05): `game launch --from-launcher`
+    holds the bottle's shared lock until the game quits, so the change's exclusive lock is refused. That is
+    BOTTLE_BUSY (92) with `game stop`, as for a game that runs without the launcher, and nothing changes. The
+    shared lock is taken here on a file descriptor of its own, which conflicts as the launcher's process
+    would (tool-19, build-120)."""
+
+    def setUp(self) -> None:
+        self.w = GameWorld(self)
+        self.w.system()
+        recipe.update(self.w.state, GAME, _add_fix)
+        self.assertEqual(self.w.cli("--json", "game", "set", GAME, "d3dmetal.max_fps=60")[0], 0)
+        self.assertEqual(self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "no")[0], 0)
+        self.snap = changes.snapshot(self.w.ctx, GAME)["snapshot"]
+
+    def launched(self) -> Any:
+        """The bottle's lock as a running `game launch --from-launcher` holds it."""
+        return self.w.state.bottle_lock(GAME, shared=True, command="game launch")
+
+    def files(self) -> list[dict[str, Any]]:
+        return [
+            tree_snapshot(top)
+            for top in (layout.bottle_dir(self.w.root, GAME), layout.game_dir(self.w.root, GAME))
+        ]
+
+    def assert_busy(self, *argv: str) -> None:
+        code, env, _ = self.w.cli("--json", *argv)
+        self.assertEqual((code, env["name"]), (92, "BOTTLE_BUSY"), (argv, env["message"]))
+        self.assertEqual(env["next_step"]["command"], "gameport game stop demo", argv)
+
+    def test_a_change_while_the_launchers_game_runs_is_92(self) -> None:
+        before = self.files()
+        self.w.run(GAME)
+        with self.launched():
+            for argv in (
+                ("game", "set", GAME, "hud.enabled=on"),
+                ("game", "unset", GAME, "d3dmetal.max_fps"),
+                ("game", "undo", GAME),
+                ("game", "confirm", GAME, "--main-menu", "yes"),
+                ("game", "snapshot", GAME),
+                ("game", "restore", GAME, self.snap),
+                ("game", "deps", GAME, "add", "cjkfonts"),
+                ("game", "fix", GAME, "apply", FIX),
+            ):
+                self.assert_busy(*argv)
+            for attempt in (
+                lambda: bottle.switch_engine(self.w.ctx, GAME, NONE_ENGINE),
+                lambda: bottle.rollback_engine(self.w.ctx, GAME, "gptk"),
+            ):
+                with self.assertRaises(GameportError) as caught:
+                    attempt()
+                self.assertEqual((caught.exception.name, caught.exception.code), ("BOTTLE_BUSY", 92))
+        self.assertEqual(self.files(), before, "nothing changed")
+        self.w.host.running.clear()
+        self.assertEqual(self.w.cli("--json", "game", "fix", GAME, "apply", FIX)[0], 0)
+        self.assertEqual(self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "no")[0], 0)
+        self.w.run(GAME)
+        with self.launched():
+            self.assert_busy("game", "fix", GAME, "revert", FIX)
+        self.w.host.running.clear()
+        self.assertEqual(self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")[0], 0, "once it quit")
+
+    def test_a_launch_that_holds_the_lock_after_its_game_quit_is_named(self) -> None:
+        """The launcher's process keeps the lock while its alert about a short run is open: LOCKED (91), and
+        the evidence names the launch, not the change command whose record the lock file still holds."""
+        with self.launched():
+            code, env, _ = self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")
+        self.assertEqual((code, env["name"]), (91, "LOCKED"))
+        self.assertEqual(env["message"], "the bottle demo is open for launching; it cannot change now")
+        self.assertEqual(
+            env["data"]["evidence"], ["held by a launch (a shared lock); the bottle's wineserver is down"]
+        )
+        self.assertIn("alert", env["next_step"]["text"])
+        self.assertIn("lock", env["data"])
+
+    def test_another_change_command_holding_the_lock_is_91(self) -> None:
+        """A change command's own Wine programs keep the wineserver up, and `game stop` would end that change
+        halfway: the conflict stays LOCKED (91) and names that command."""
+        self.w.run(GAME)
+        with self.w.state.bottle_lock(GAME, command="game deps"):
+            code, env, _ = self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")
+        self.assertEqual((code, env["name"]), (91, "LOCKED"))
+        self.assertIn("(game deps)", env["data"]["evidence"][0])
 
 
 class DeleteTest(unittest.TestCase):
