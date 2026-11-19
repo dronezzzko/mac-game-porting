@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unittest
+from typing import Any
 from unittest import mock
 
 from tests.support.tmproots import make_dir
@@ -32,6 +34,35 @@ feature_level=11_0
 swap_effect=flip_discard
 """
 PGREP_ARGV = ["/usr/bin/pgrep", "-f", "gp-d3d12-smoke\\.exe"]
+PGREP_USAGE = """usage: pgrep [-Lfilnoqvx] [-d delim] [-F pidfile] [-G gid]
+             [-P ppid] [-U uid] [-g pgrp] [-t tty] [-u euid]
+             pattern ...
+"""
+
+
+def answer_pgrep_as_macos(host: Any, processes: dict[int, str]) -> None:
+    """/usr/bin/pgrep -f on this host, as macOS 27.3 runs it (build-115): until `--`, an argument that
+    starts with '-' is read as options, so with no pattern left it prints its usage (rc 2); a pattern is an
+    extended regular expression searched in each process's command line (rc 0 with the pids, rc 1 when
+    none matches)."""
+    other = host._spawn
+
+    def spawn(argv, env, cwd, timeout, stdin, stream):
+        if argv[0] != proof.PGREP:
+            return other(argv, env, cwd, timeout, stdin, stream)
+        host.calls.append(
+            {"argv": list(argv), "env": dict(env), "cwd": cwd, "timeout": timeout, "stdin": stdin}
+        )
+        rest = list(argv[1:])
+        while rest and rest[0].startswith("-"):
+            if rest.pop(0) == "--":
+                break
+        if not rest:
+            return 2, b"", PGREP_USAGE.encode(), False
+        found = sorted(pid for pid, line in processes.items() if any(re.search(p, line) for p in rest))
+        return (0 if found else 1), "".join(f"{pid}\n" for pid in found).encode(), b"", False
+
+    host._spawn = spawn
 
 
 def vmmap_text(pid: int, *images: str) -> str:
@@ -232,6 +263,28 @@ class GameVerdictTest(unittest.TestCase):
                 self.w.host.scenarios.clear()
                 self.assertEqual((found["adapter"], found["proven"]), (adapter, adapter is None))
 
+    def test_a_program_whose_name_starts_with_a_dash_is_found(self) -> None:
+        """pgrep reads an argument that starts with '-' as its options (build-115). A game whose main program
+        is -game.exe still has its processes found, so D3DMetal mapped in one proves the launch."""
+        answer_pgrep_as_macos(
+            self.w.host,
+            {
+                51001: "/x/wine/bin/wine C:\\Games\\game\\-game.exe",
+                51002: "C:\\Games\\game\\-game.exe -popupwindow",
+                51003: "C:\\Games\\other\\xgame.exe",
+                51004: "/bin/zsh -l",
+            },
+        )
+        taken = self.w.host.run([proof.PGREP, "-f", "-game\\.exe"], self.w.host.system_env(), mutates=False)
+        self.assertEqual((taken.rc, taken.stdout), (2, ""), "the stand-in reads a leading '-' as options")
+        self.assertEqual(proof.find_pids(self.w.host, "xgame.exe"), [51003])
+        self.assertEqual(proof.find_pids(self.w.host, "-game.exe"), [51001, 51002])
+        self.w.host.add(["/usr/bin/vmmap", "-w", "51001"], stdout=vmmap_text(51001, self.shared))
+        self.w.host.add(["/usr/bin/vmmap", "-w", "51002"], stdout=vmmap_text(51002, self.d3dmetal))
+        found = proof.game_verdict(proof.capture(self.w.ctx, "game", "-game.exe"))
+        self.assertEqual((found["pids"], found["proven"], found["level"]), ([51001, 51002], True, "images"))
+        self.assertNotIn("no process named -game.exe was running", found["reasons"])
+
     def test_the_self_test_still_needs_both_signals(self) -> None:
         """capture() keeps the strict two-signal rule that selftest and selftest_run read."""
         self.w.host.add(["/usr/bin/pgrep", "-f", "Game\\.exe"], stdout="51002\n")
@@ -257,6 +310,16 @@ class PureTest(unittest.TestCase):
     def test_pgrep_pattern_matches_literally(self) -> None:
         self.assertEqual(proof.pgrep_pattern("gp-d3d12-smoke.exe"), "gp-d3d12-smoke\\.exe")
         self.assertEqual(proof.pgrep_pattern("Game (x64)+[1].exe"), "Game \\(x64\\)\\+\\[1]\\.exe")
+
+    def test_pgrep_pattern_never_starts_with_a_dash(self) -> None:
+        """pgrep would read it as options (build-115): a leading '-' becomes a bracket expression that matches
+        only the dash itself."""
+        for name in ("-game.exe", "--x-.exe", "-"):
+            with self.subTest(name=name):
+                pattern = proof.pgrep_pattern(name)
+                self.assertFalse(pattern.startswith("-"), pattern)
+                self.assertIsNotNone(re.fullmatch(pattern, name), pattern)
+                self.assertIsNone(re.search(pattern, "x" + name[1:]), pattern)
 
     def test_mapped_images_keeps_spaces_and_skips_neighbours(self) -> None:
         base = "/Volumes/Games Disk/Application Support/gameport/engines/e/wine/lib/external"

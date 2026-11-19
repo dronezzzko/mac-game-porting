@@ -157,8 +157,11 @@ def _differs(observed: dict[str, Any], negative: dict[str, Any]) -> bool:
 
 
 def pgrep_pattern(image_name: str) -> str:
-    """The image name as a POSIX extended regular expression that matches it literally."""
-    return "".join("\\" + c if c in ERE_SPECIAL else c for c in image_name)
+    """The image name as a POSIX extended regular expression that matches it literally. It never starts with
+    '-', which pgrep would read as its options and stop with its usage (build-115): a leading '-' becomes the
+    bracket expression [-]."""
+    pattern = "".join("\\" + c if c in ERE_SPECIAL else c for c in image_name)
+    return "[-]" + pattern[1:] if pattern.startswith("-") else pattern
 
 
 def find_pids(host: Any, image_name: str) -> list[int]:
