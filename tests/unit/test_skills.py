@@ -64,7 +64,7 @@ ASKED_FIRST = (
     ("uninstall",),
 )
 USER_TYPED_FLAGS = ("--accept-installer-eula", "--agree-rosetta-license")
-HANDS_ON = range(10, 27)
+HANDS_ON = (10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)
 ASK_FOR_PATH = "Which game? Choose Other and paste or drag its folder or installer here."
 
 

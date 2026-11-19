@@ -1,5 +1,5 @@
-"""gameport.crossover: an existing CrossOver.app is detected and never used; quarantine is 15, a bad
-signature 52.
+"""gameport.crossover: an existing CrossOver.app is detected and never run; its versions, quarantine and
+signature status are reported.
 
 The app folders are synthetic, built at test time with the Info.plist keys gptk-21 read from CrossOver 26.3
 (`plutil -p`) and the framework layout of the D3DMetal it bundles (gptk-12, rt-11). codesign's rc 3 text is
@@ -18,7 +18,6 @@ from tests.support.fakehost import FakeHost
 from tests.support.tmproots import make_dir, make_roots, tree_snapshot
 
 from gameport import crossover, filetree
-from gameport.errors import GameportError
 
 REQUIREMENT_FAILED = "CrossOver.app: code failed to satisfy specified code requirement(s)\n"
 
@@ -57,18 +56,11 @@ class CrossOverCase(unittest.TestCase):
     def signed(self, rc: int = 0, stderr: str = "") -> None:
         self.host.add([crossover.CODESIGN, "--verify", "--strict"], rc=rc, stderr=stderr)
 
-    def expect(self, name: str, info: dict | None) -> GameportError:
-        with self.assertRaises(GameportError) as caught:
-            crossover.require_openable(info)
-        self.assertEqual(caught.exception.name, name, caught.exception.message)
-        return caught.exception
-
 
 class DetectTest(CrossOverCase):
     def test_absent(self) -> None:
         self.assertIsNone(crossover.detect(self.ctx))
         self.assertEqual(self.host.commands(), [])
-        self.assertEqual(self.expect("NOT_FOUND", None).code, 93)
 
     def test_detects_versions_and_never_changes_anything(self) -> None:
         app = make_app(os.path.join(self.r.home, "Applications"))
@@ -81,7 +73,6 @@ class DetectTest(CrossOverCase):
         )
         self.assertEqual((info["shown"], info["quarantined"]), ("~/Applications/CrossOver.app", False))
         self.assertEqual((info["signature"], info["used_by_default"]), ({"status": "valid"}, False))
-        self.assertIs(crossover.require_openable(info), info)
         self.assertEqual(tree_snapshot(app), before)
         self.assertEqual(
             self.host.commands(),
@@ -101,19 +92,13 @@ class DetectTest(CrossOverCase):
         self.host.xattrs[app] = {filetree.QUARANTINE: "0083;6afddf3c;Safari;"}
         info = crossover.detect(self.ctx)
         self.assertTrue(info["quarantined"])
-        err = self.expect("NEEDS_GATEKEEPER_APPROVAL", info)
-        self.assertEqual(err.code, 15)
-        self.assertIn("Open Anyway", err.next_step_dict()["text"])
-        self.assertIn("~/Applications/CrossOver.app", err.message)
 
     def test_a_broken_signature_is_signature_invalid(self) -> None:
         make_app(os.path.join(self.r.home, "Applications"))
         self.signed(rc=3, stderr=REQUIREMENT_FAILED)
         info = crossover.detect(self.ctx)
         self.assertEqual(info["signature"]["status"], "invalid")
-        err = self.expect("SIGNATURE_INVALID", info)
-        self.assertEqual(err.code, 52)
-        self.assertTrue(any("failed to satisfy" in line for line in err.evidence))
+        self.assertTrue(any("failed to satisfy" in line for line in info["signature"]["evidence"]))
 
     def test_verify_false_skips_codesign(self) -> None:
         make_app(os.path.join(self.r.home, "Applications"), d3dmetal="")

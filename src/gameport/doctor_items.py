@@ -135,11 +135,12 @@ def games(scope: Any) -> list[dict[str, Any]]:
 
 
 def crossover(scope: Any) -> list[dict[str, Any]]:
-    """Information only: CrossOver is never used by default (D-20), so nothing about it fails doctor."""
+    """Information only: gameport does not run games through CrossOver (D-20), so nothing about it fails
+    doctor."""
     info = crossover_mod.detect(scope.ctx, verify=scope.deep)
     source = "~/Applications or /Applications"
     if info is None:
-        message = "CrossOver is not installed (optional; gameport never uses it by default)"
+        message = "CrossOver is not installed (gameport does not use it)"
         return [make_check("crossover", "skip", source=source, message=message)]
     fields = {
         "version": info["version"],
@@ -157,6 +158,6 @@ def crossover(scope: Any) -> list[dict[str, Any]]:
         problems.append("its code signature does not verify")
     if not problems:
         return [make_check("crossover", "ok", **fields)]
-    message = f"CrossOver is present but not used: {'; '.join(problems)}"
-    step = {"text": "Open CrossOver once from Finder before using it with gameport; nothing else needs it."}
+    message = f"CrossOver is present, and gameport does not use it: {'; '.join(problems)}"
+    step = {"text": "Nothing in gameport needs CrossOver; this is for your information only."}
     return [info_warning("crossover", message, step, **fields)]

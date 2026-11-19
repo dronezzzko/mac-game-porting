@@ -1,11 +1,9 @@
-"""An existing CrossOver.app, detected and never used by default (DESIGN 1.3 F3, D-20).
+"""An existing CrossOver.app, detected for doctor and never run (DESIGN 1.3 F3, D-20).
 
-gameport never downloads, installs, changes or runs CrossOver here: detection reads the app's own
-Info.plist and that of the D3DMetal it bundles in lib64/apple_gptk (gptk-21, perf-05), verifies its code
-signature with `codesign --verify --strict` (spike-174) and notes Gatekeeper's quarantine attribute.
-require_openable() is the gate a later CrossOver backend must pass: a quarantined app needs the user's own
-first open from Finder (NEEDS_GATEKEEPER_APPROVAL 15, plat-27) and a broken signature is SIGNATURE_INVALID
-(52).
+gameport never downloads, installs, changes or runs CrossOver: detection reads the app's own Info.plist and
+that of the D3DMetal it bundles in lib64/apple_gptk (gptk-21, perf-05), verifies its code signature with
+`codesign --verify --strict` (spike-174) and notes Gatekeeper's quarantine attribute. Games do not run through
+CrossOver in this version (SPEC R-RT-17 is open).
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ import plistlib
 from typing import Any
 
 from gameport import filetree, gptk_verify
-from gameport.errors import GameportError
 from gameport.log import redact
 
 APP_NAME = "CrossOver.app"
@@ -80,30 +77,3 @@ def detect(ctx: Any, *, verify: bool = True) -> dict[str, Any] | None:
         "used_by_default": False,
         "own_bottles": OWN_BOTTLES,
     }
-
-
-def require_openable(info: dict[str, Any] | None) -> dict[str, Any]:
-    """The detected app when macOS will let gameport use it: NOT_FOUND (93) without one,
-    NEEDS_GATEKEEPER_APPROVAL (15) while it carries quarantine, SIGNATURE_INVALID (52) when its signature does
-    not verify."""
-    if info is None:
-        raise GameportError(
-            "NOT_FOUND",
-            "CrossOver is not installed; gameport never downloads it",
-            next_step="Install CrossOver from CodeWeavers yourself if you want to use it.",
-        )
-    if info.get("quarantined"):
-        raise GameportError(
-            "NEEDS_GATEKEEPER_APPROVAL",
-            f"macOS has not let {info['shown']} open yet: it still carries Gatekeeper's quarantine",
-            evidence=[f"{info['shown']}: {filetree.QUARANTINE}"],
-            data={"app": info["shown"]},
-        )
-    if info.get("signature", {}).get("status") == "invalid":
-        raise GameportError(
-            "SIGNATURE_INVALID",
-            f"the code signature of {info['shown']} does not verify",
-            evidence=info["signature"].get("evidence"),
-            data={"app": info["shown"]},
-        )
-    return info

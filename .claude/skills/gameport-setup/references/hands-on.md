@@ -45,10 +45,6 @@ Apple's licence for this Game Porting Toolkit image has not been accepted, so no
 accepts it: in Terminal, `bin/gameport gptk import '<dmg>'` shows the licence and asks them to type accept; or a
 skill that offers it asks through AskUserQuestion after showing the licence scope and the path of the full text.
 
-## 15 NEEDS_GATEKEEPER_APPROVAL
-macOS Gatekeeper blocked a file gameport has to open, for example the optional CrossOver.app. The user opens it
-once from Finder; if macOS still blocks it, they go to System Settings > Privacy & Security and click Open Anyway.
-
 ## 16 NEEDS_FILES_ACCESS
 macOS privacy protection denied access to Downloads, Desktop, Documents, or a removable or network volume. The
 user allows the app they run Claude Code or gameport in (for example Terminal) under System Settings > Privacy &

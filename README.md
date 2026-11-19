@@ -70,7 +70,6 @@ two-factor code.
 | [12](#exit-12) | Rosetta 2 is missing | type `yes` at `./setup`'s Rosetta licence prompt, or run `./setup --agree-rosetta-license` yourself |
 | [13](#exit-13) | no GPTK image was found | download it from Apple as in the quick start, then run `./setup` again |
 | [14](#exit-14) | Apple's GPTK licence is not accepted | read it and type `accept` at the prompt of `./setup` or of `bin/gameport gptk import -- '<dmg>'` |
-| [15](#exit-15) | Gatekeeper blocked a file gameport must open | open it once from Finder; if macOS still blocks it, System Settings > Privacy & Security > Open Anyway |
 | [16](#exit-16) | macOS denied access to Downloads, Desktop, Documents or a volume | allow the app you run gameport from under Privacy & Security > Files & Folders, or move the file |
 | [17](#exit-17) | a screenshot was requested | grant Screen & System Audio Recording to that app |
 | [18](#exit-18) | Steam's sign-in window is up | sign in there, in Steam's own window |
@@ -403,7 +402,6 @@ Codes 10 to 26 are the hands-on steps above. Codes 64 to 78 stay unused because 
 | <a id="exit-12"></a>12 | `NEEDS_ROSETTA_LICENSE` | hands-on | Rosetta is missing and its licence is not accepted | Run `./setup` in Terminal and accept Rosetta's licence at the prompt, or type `./setup --agree-rosetta-license` yourself. |
 | <a id="exit-13"></a>13 | `NEEDS_GPTK_IMAGE` | hands-on (Apple sign-in) | no Game Porting Toolkit image was found | Sign in on Apple's Game Porting Toolkit page, click "Download the evaluation environment for Windows games", then run `gameport gptk import <dmg>`. |
 | <a id="exit-14"></a>14 | `NEEDS_GPTK_LICENSE` | hands-on | the Game Porting Toolkit licence is not accepted | Run `gameport gptk import <dmg>` in Terminal and accept the licence at the prompt, or type `--accept-gptk-license` yourself. |
-| <a id="exit-15"></a>15 | `NEEDS_GATEKEEPER_APPROVAL` | hands-on | a file gameport must open is blocked by Gatekeeper (for example the optional CrossOver.app) | Open it once from Finder; if macOS still blocks it, use System Settings > Privacy & Security > Open Anyway. Never disable Gatekeeper. |
 | <a id="exit-16"></a>16 | `NEEDS_FILES_ACCESS` | hands-on (privacy) | macOS denied access (EPERM) to a protected place: Downloads, Desktop, Documents, removable or network volumes | Allow the app you run gameport from in System Settings > Privacy & Security > Files & Folders, or move the file to another folder. |
 | <a id="exit-17"></a>17 | `NEEDS_SCREEN_RECORDING` | hands-on (privacy) | a screenshot was requested and the Screen Recording preflight is false | Grant Screen & System Audio Recording to the app you run gameport from in System Settings > Privacy & Security. |
 | <a id="exit-18"></a>18 | `NEEDS_STORE_SIGN_IN` | hands-on (store) | the store's sign-in window is up | Sign in in the Steam window, then run `gameport store steam status`. |

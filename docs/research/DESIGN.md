@@ -643,6 +643,11 @@ Rules for the tree:
 
 ### 5.3 Exit codes (single source of truth: `data/exit-codes.json`)
 
+> **Amended (D-20, 2026-11-19):** 15 `NEEDS_GATEKEEPER_APPROVAL` is gone. Its only trigger was the gate for
+> the CrossOver adapter, which this version does not have, and nothing else gameport opens meets Gatekeeper:
+> launchers are built on the Mac (spike-178), downloads use curl, and GPTK copies lose quarantine only after
+> verification, a failure there being 53.
+
 Codes 64-78 are unused on purpose, because sysexits(3) defines them (rel-12, checked today with `man sysexits`).
 126-128 belong to the shell. A Tier A test checks that `data/exit-codes.json`, `errors.py`, stage 0's constants and
 the README anchors agree, and that every code has at least one raise site and one test.
@@ -658,7 +663,6 @@ the README anchors agree, and that every code has at least one raise site and on
 | 12 | NEEDS_ROSETTA_LICENSE | hands-on | Rosetta is missing and not accepted (plat-17) | run `./setup` (prompt), or type `./setup --agree-rosetta-license` yourself |
 | 13 | NEEDS_GPTK_IMAGE | hands-on (Apple sign-in) | no image found (§6.1) | Apple's page and button (gptk-01, gptk-02), then `bottlesmith gptk import <dmg>` |
 | 14 | NEEDS_GPTK_LICENSE | hands-on | SLA not accepted (gptk-29, plat-32) | run `bottlesmith gptk import <dmg>` in Terminal (prompt), or type `--accept-gptk-license` yourself |
-| 15 | NEEDS_GATEKEEPER_APPROVAL | hands-on | a file bottlesmith must open is blocked (for example the optional CrossOver.app) | Finder open once, else System Settings > Privacy & Security > Open Anyway (plat-27). Never "disable Gatekeeper" |
 | 16 | NEEDS_FILES_ACCESS | hands-on (privacy) | EPERM on a TCC-protected place: Downloads, Desktop, Documents, removable or network volumes (plat-36) | allow the named app in Privacy & Security > Files & Folders, or move the file |
 | 17 | NEEDS_SCREEN_RECORDING | hands-on (privacy) | a screenshot was requested and the preflight is false ([spike], plat-38) | grant Screen & System Audio Recording to the named app |
 | 18 | NEEDS_STORE_SIGN_IN | hands-on (store) | the store's sign-in window is up (§12) | "Sign in in the Steam window, then run `bottlesmith store steam status`" |
