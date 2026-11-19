@@ -36,6 +36,7 @@ from gameport import (
     doctor_host,
     doctor_items,
     doctor_parts,
+    engine,
     gptk_license,
     layout,
     system,
@@ -401,6 +402,23 @@ class PartsTest(DoctorCase):
         self.assertTrue(absent["next_step"]["url"].startswith("https://developer.apple.com/"))
         world.state.update_config(no_gptk=True)
         self.assertEqual(doctor_parts.gptk_builds(self.scope(world.ctx))[0]["status"], "warn")
+
+    def test_no_default_after_a_passed_selftest_names_the_proven_engine(self) -> None:
+        world = World(self)
+        world.state.update_config(default_engine=None)
+        unproven = [c for c in doctor_parts.engines(self.scope(world.ctx)) if c["id"] == "engine.default"][0]
+        self.assertIn("no engine has passed its self-test", unproven["message"])
+        runtime_id = layout.split_engine_id(NONE_ENGINE)[0]
+        record = {"schema": engine.ENGINE_SCHEMA, "id": NONE_ENGINE, "runtime": runtime_id, "gptk": None,
+                  "selftest": {"status": engine.UNPROVEN, "last": None}}  # fmt: skip
+        with open(layout.engine_json(world.root, NONE_ENGINE), "w", encoding="utf-8") as handle:
+            json.dump(record, handle)
+        engine.mark_selftest(world.state, NONE_ENGINE, "pass")
+        found = [c for c in doctor_parts.engines(self.scope(world.ctx)) if c["id"] == "engine.default"][0]
+        self.assertEqual((found["status"], found["name"]), ("warn", "SELFTEST_FAILED"))
+        self.assertIn("no default engine is chosen yet", found["message"])
+        self.assertIn(NONE_ENGINE, found["message"])
+        self.assertEqual(found["next_step"]["command"], "./setup")
 
     def test_an_image_waiting_in_downloads_needs_its_licence_then_the_import(self) -> None:
         world = World(self)

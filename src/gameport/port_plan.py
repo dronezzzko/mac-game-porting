@@ -23,6 +23,7 @@ from gameport import (
     port_state,
     ui,
 )
+from gameport import engine as engines
 from gameport.errors import GameportError
 from gameport.log import redact, utc_iso
 from gameport.selftest_run import BOTTLE_PREFIX, CACHE_OWNER
@@ -210,6 +211,25 @@ def none_backend(report: dict[str, Any], runtime: str | None) -> str:
     return "vkd3d" if probe["renderer"] == "vkd3d" else "wined3d"
 
 
+def _no_default_engine(root: str) -> GameportError:
+    """A port runs on the default engine unless --engine names one; setup chooses the default in its last
+    step, so engines can be installed with none chosen yet (setup stopped at a hands-on step before it)."""
+    installed = engines.engine_ids(root)
+    if not installed:
+        return GameportError("NOT_FOUND", "no engine is installed yet", next_step={"command": "./setup"})
+    return GameportError(
+        "NOT_FOUND",
+        "no default engine is chosen yet: ./setup chooses one in its last step, once the GPTK step and the "
+        "self-tests are done",
+        next_step={
+            "text": "Finish ./setup, or name one of the installed engines with --engine: "
+            + ", ".join(installed)
+            + ".",
+            "command": "./setup",
+        },
+    )
+
+
 def _no_gptk() -> GameportError:
     found = gptk_find.no_image()
     return GameportError(
@@ -250,7 +270,7 @@ def engine_choice(ctx: Any, args: Any, kind: str, report: dict[str, Any]) -> dic
             ) from None
         engine = args.engine
     if not engine:
-        raise GameportError("NOT_FOUND", "no engine is installed yet", next_step={"command": "./setup"})
+        raise _no_default_engine(ctx.root)
     if not os.path.isfile(layout.engine_wine(ctx.root, engine)):
         raise GameportError(
             "NOT_FOUND",

@@ -240,11 +240,20 @@ def _media(scope: Any, eid: str) -> dict[str, Any]:
 def _default(scope: Any) -> dict[str, Any]:
     current = defaults.current(scope.ctx.state)
     if current is None:
+        root = scope.ctx.state.root
+        proven = [eid for eid in engine.engine_ids(root) if engine.selftest_status(root, eid) == engine.PASS]
         message = "no engine has passed its self-test, so new games have no default engine"
         step = {
             "text": "Run ./setup again; it self-tests the engines and picks the default.",
             "command": "./setup",
         }
+        if proven:
+            message = (
+                f"no default engine is chosen yet ({', '.join(proven)} passed the self-test); ./setup "
+                "chooses it in its last step, once the GPTK step and the self-tests are done"
+            )
+            step = {"text": "Finish ./setup; its last step makes the best proven engine the default.",
+                    "command": "./setup"}  # fmt: skip
         return make_check(
             "engine.default",
             "warn",

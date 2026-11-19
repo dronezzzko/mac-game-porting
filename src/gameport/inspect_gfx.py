@@ -194,7 +194,7 @@ def backend(
     if runtime:
         engine = layout.engine_id(runtime, gptk if kind == "gptk" else None)
     else:
-        why += "; no engine is installed yet (run setup)"
+        why += "; no default engine is chosen yet (run setup)"
     result.update(recommended=recommended, engine=engine, renderer=renderer, why=why)
     result.update(provisional="provisional" in why, guess="guess" in why)
     return result

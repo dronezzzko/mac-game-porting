@@ -83,6 +83,27 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(env["data"]["backend"]["auto_backend"], {"gptk": "d3dmetal", "none": "dxvk"})
         self.assertEqual([c["argv"][0] for h in self.p.hosts for c in h.calls], ["/usr/bin/xattr"])
 
+    def test_without_a_default_engine_the_plan_names_the_installed_ones(self) -> None:
+        self.p.w.state.update_config(default_engine=None)
+        folder = self.p.game(UNITY)
+        code, env, _ = self.p.port("--plan-only", "--", folder)
+        self.assertEqual((code, env["name"]), (93, "NOT_FOUND"))
+        self.assertIn("no default engine is chosen yet", env["message"])
+        self.assertNotIn("installed yet", env["message"])
+        self.assertEqual(env["next_step"]["command"], "./setup")
+        for eid in (GPTK_ENGINE, NONE_ENGINE):
+            self.assertIn(eid, env["next_step"]["text"])
+        code, env, _ = self.p.port("--plan-only", "--engine", NONE_ENGINE, "--", folder)
+        self.assertEqual(code, 0, env)
+        self.assertIn(f"Bottle: my-game on the engine {NONE_ENGINE}", env["data"]["lines"])
+
+    def test_without_any_engine_the_plan_says_so(self) -> None:
+        self.p.w.state.update_config(default_engine=None)
+        shutil.rmtree(layout.engines_dir(self.p.root))
+        shutil.rmtree(layout.runtimes_dir(self.p.root))
+        code, env, _ = self.p.port("--plan-only", "--", self.p.game(UNITY))
+        self.assertEqual((code, env["message"]), (93, "no engine is installed yet"))
+
     def test_non_interactive_without_yes_is_pending(self) -> None:
         folder = self.p.game(UNITY)
         code, env, _ = self.p.port("--non-interactive", "--", folder)
