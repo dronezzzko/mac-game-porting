@@ -1,15 +1,18 @@
 """Installers through `gameport port` (DESIGN 7.5, 14.2): staging every part in the bottle, the installer's
-own window without a terminal (19, then --resume), silent runs and their EULA (25), Inno Setup's exit codes
-(81), no new program (81), a stalled dialog (19 with the titles), the deadline (86, dirty, rerun), and
-finding the main program among the new files. The PortHost plays Wine; a spawn hook plays the installer."""
+own window without a terminal (19, then --resume), silent runs and their EULA (25, recorded from the staged
+copy), Inno Setup's exit codes (81), no new program (81), a stalled dialog (19 with the titles), the deadline
+(86, dirty, rerun), and finding the main program among the new files. The PortHost plays Wine; a spawn hook
+plays the installer."""
 
 from __future__ import annotations
 
 import errno
+import hashlib
 import importlib
 import json
 import os
 import shutil
+import signal
 import unittest
 from typing import Any
 from unittest import mock
@@ -18,7 +21,7 @@ from tests.support import pebuilder as b
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
 from tests.unit.portkit import D3D9_32, D3D11, INNO, MSI, NSIS, PortWorld, installs, read_json, write_game
 
-from gameport import installer, layout, ledger, port_state
+from gameport import installer, layout, ledger, port_state, steps
 
 GAME = {"Game.exe": D3D11, "Game_Data/level.assets": b"x" * 64}
 
@@ -165,6 +168,33 @@ class InstallerOutcomeTest(unittest.TestCase):
         code, env, _ = other.port("--resume", "other")
         self.assertEqual((code, env["name"], env["step"]), (30, "PATH_NOT_FOUND", "stage-installer"), env)
         self.assertIn("missing: setup_other.exe", env["data"]["evidence"])
+
+    def test_a_silent_resume_without_the_original_records_the_eula_from_the_staged_copy(self) -> None:
+        """Stopped after staging, before the acceptance was recorded, and the original then gone (an ejected
+        volume): the resumed silent run records the acceptance with the sha256 of the installer it runs, the
+        copy in the bottle, and only then starts it."""
+        self.p.installer_runs(rc=0)
+        self.p.spawn_hooks.append(installs(self.p, "game", GAME))
+        recorded_at_start = []
+
+        def accepted_so_far(argv: list[str], env: dict[str, str]) -> None:
+            path = layout.licenses_json(self.p.root)
+            items = read_json(path)["acceptances"] if os.path.isfile(path) else []
+            recorded_at_start.append([item["kind"] for item in items])
+
+        self.p.spawn_hooks.append(accepted_so_far)
+        with mock.patch.object(installer, "run", side_effect=steps.Signalled(signal.SIGINT)):
+            code, env, _ = self.silent()
+        self.assertEqual((code, env["name"], env["step"]), (130, "INTERRUPTED", "install"), env)
+        self.assertEqual(self.p.record("game")["installer"]["state"], "staged")
+        shutil.rmtree(os.path.dirname(self.setup))
+        code, env, _ = self.p.port("--resume", "game")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(len(self.p.spawned()), 1)
+        self.assertEqual(recorded_at_start, [["installer-eula"]], "accepted before the installer starts")
+        (item,) = read_json(layout.licenses_json(self.p.root))["acceptances"]
+        self.assertEqual((item["kind"], item["installer"]), ("installer-eula", "setup_game.exe"))
+        self.assertEqual(item["installer_sha256"], hashlib.sha256(INNO).hexdigest())
 
     def test_a_still_open_installer_window_is_19_again(self) -> None:
         self.p.installer_runs(hangs=True)

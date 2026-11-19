@@ -2,7 +2,8 @@
 plus setup_x-1.bin) is cloned into prefix/drive_c/gameport/installers/<id>/ and run from there, never from the
 user's folder. The installer's own window is the default, so the user sees the vendor's licence; without a
 terminal it starts detached and the port stops with NEEDS_INSTALLER_WINDOW (19) until `port --resume <id>`.
---silent uses the type's documented switches and needs the user's EULA acceptance (25, checked by the plan).
+--silent uses the type's documented switches and needs the user's EULA acceptance (25, checked by the plan),
+recorded with the sha256 of the staged copy it runs.
 
 Success is a new main program, not an exit code (installer_exe.py); Inno Setup's fatal (1, 3, 4, 7, 8) and
 cancel (2, 5) codes are INSTALLER_FAILED (81, rel-02). A silent run whose drive_c stops growing while a
@@ -142,17 +143,18 @@ def stage(ctx: Any, record: dict[str, Any]) -> None:
 
 
 def record_eula(ctx: Any, record: dict[str, Any]) -> None:
-    """A silent run's EULA acceptance goes into state/licenses.json, like every licence the user accepts."""
+    """A silent run's EULA acceptance goes into state/licenses.json, like every licence the user accepts, with
+    the sha256 of the staged copy that runs: the original may be gone by then (staged())."""
     info = record["installer"]
     eula = info.get("eula")
     if not eula or eula.get("recorded"):
         return
-    source = os.path.join(record["source"]["folder"], info["file"])
+    staged_copy = os.path.join(staging_dir(ctx.state.root, record["id"]), info["file"])
     item = {
         "kind": EULA_KIND,
         "game": record["id"],
         "installer": info["file"],
-        "installer_sha256": filetree.sha256_file(source),
+        "installer_sha256": filetree.sha256_file(staged_copy),
         "accepted_at": eula["at"],
         "via": eula["via"],
     }
