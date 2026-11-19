@@ -332,6 +332,12 @@ README.md CLAUDE.md THIRD_PARTY.md LICENSE (MIT) .gitignore (project-specific)
   per-bottle locks (exclusive to change a bottle, shared to launch it).
 - **Size budget.** No module over about 400 lines, and each command handler under 60 lines.
 
+> **Amended (D-47, build-120):** `game launch --from-launcher` keeps the bottle's shared lock until the game and its
+> wineserver exit. When a change command's exclusive lock is refused, it tries a shared one: if it gets it, only
+> launches hold the bottle, so with the wineserver up the change is BOTTLE_BUSY (92) with `gameport game stop <id>`,
+> and with it down (while the launcher's alert is open, for example) LOCKED (91), naming the launch. A conflict
+> with another change command stays 91, since `game stop` would end that change halfway.
+
 ---
 
 ## 3. Components: source, pin, verification
@@ -357,6 +363,12 @@ README.md CLAUDE.md THIRD_PARTY.md LICENSE (MIT) .gitignore (project-specific)
 | CrossOver (F3, later phase) | the user's existing app only; never downloaded or installed | version from Info.plist | `codesign --verify --strict` (Developer ID CodeWeavers, gptk-23); quarantine check | never owned | 15 |
 | Dev tools (repo only) | ShellCheck v0.11.0, shfmt v3.14.1 and ruff 0.17.5 GitHub assets | macOS `56affdd8…0a79`, `b7c872db…47e5`, `4ffadabe…5829`; Linux `8c3be12b…7198`, `76e77641…a7bf`, `dc94b7e2…4f84` (devtools-02 to devtools-09) | `shasum -a 256 -c`; `gh release verify-asset` as an optional extra for shfmt and ruff only (devtools-43) | `.tools/` (git-ignored) | — |
 
+> **Amended (D-42, build-125):** winetricks is pinned. Setup runs `brew pin winetricks` after installing it and
+> records `"pinned": true` in its manifest entry, and the step counts as done only while that pin is on. A
+> winetricks that was installed before is adopted and never pinned. Uninstall takes gameport's pin off whether it
+> keeps the formula or removes it (before the `brew uses` check), because `brew upgrade` skips a pinned formula and
+> `brew uninstall` refuses one; a pin that will not come off is left (95) with the `brew unpin` command.
+
 ### 3.2 Download rules (everything outside Homebrew)
 
 - **Command:**
@@ -372,6 +384,12 @@ README.md CLAUDE.md THIRD_PARTY.md LICENSE (MIT) .gitignore (project-specific)
 - **Mirrors:** tried in order. HTTP-only URLs are never used; CrossOver's Steam tie points at `http://`
   (stores-43), and bottlesmith uses the https CDN.
 - **Offline:** `setup --offline DIR` reinstalls from `<root>/cache/downloads` or `DIR`, still checking hashes.
+
+> **Amended (stage 3 review):** `--offline DIR` covers the two pinned archives stage 1 downloads, the runtime and
+> llvm-mingw (also when the self-test builds the helpers in that run): each comes from the download cache or DIR,
+> never over the network, and is 50 ("offline: … is not in the download cache or in DIR") when neither holds it.
+> Homebrew.pkg (stage 0), Homebrew formulae and SteamSetup.exe have no offline route, and `runtime install` and
+> `store steam install` take no `--offline`.
 
 ### 3.3 Deliberately not used
 
@@ -439,6 +457,9 @@ appends the version fields and every file's sha256 to `data/gptk-builds.json`. N
 - Users can import an unknown 4.x build: they get a warning and "PE hashes unrecognised" is recorded.
 - A major version other than 4 is refused with 54 until a maintainer adds it.
 
+> **Amended (SEC-01):** such a build brings only Apple's documented layout, and native code outside the two signed
+> components is refused with 52 (§6.3, amended).
+
 A pin bump never changes an existing bottle: each bottle pins its own engine (§6.5).
 
 ---
@@ -460,6 +481,12 @@ A pin bump never changes an existing bottle: each bottle pins its own engine (§
     so refusing them is simpler.
 - **Spaces are allowed.** The default path contains one, and CrossOver's own bottle path has one too (rt-28).
   **SPIKE: A7** runs a bottle under a path with a space.
+
+> **Amended (D-38, SEC-02):** an existing folder without `layout.json` is refused too (45) when it holds anything
+> gameport does not leave in a root, or cannot be read. Allowed are empty layout folders, Finder's `.DS_Store`, an
+> interrupted first setup's lock and journal files, and what an uninstall that kept bottles leaves (its README,
+> `bottles/<id>` with `bottle.json`, the `games/<id>` records, `cache/downloads`, `crossover-bottles`). The
+> refusal names the files to move out.
 
 ### 4.2 Layout
 
@@ -493,6 +520,12 @@ A pin bump never changes an existing bottle: each bottle pins its own engine (§
   crossover-bottles/                  F3 only, as CX_BOTTLE_PATH
 ```
 
+> **Amended (LIC-03, SEC-01):** `engines/<runtime-id>+<gptk-id>/apple-notices/` holds read-only copies of the three
+> RTF notices, checked with the overlay (§6.4). `bottles/<id>/prefix/apple-notices/` holds the engine's notices
+> while a setting has placed Apple's `nvngx.dll` and `nvapi64.dll` in that prefix: inside the prefix, so snapshots
+> carry it, and outside `drive_c`. `import.json` also records `not_imported`, the entries outside Apple's layout
+> that the import left out, and `build_differences`.
+
 `<gptk-id>` is `4.0b3-<SourceVersion>-<BuildVersion>`, for example `4.0b3-33039000000000-1`, because "4.0b3" may
 name more than one build (gptk-25).
 
@@ -508,6 +541,12 @@ name more than one build (gptk-25).
 
 Nothing else is written outside the root: no `~/.wine`, no `~/.cache` ([spike] showed GStreamer writing there
 unless redirected), and no shell profile.
+
+> **Amended (D-36, D-45):** a new `d3dm/` entry is recorded on the game only when it carries the name of the
+> program the launch started, since a new entry under another name may be another Wine wrapper's, and
+> `game delete` and uninstall remove only manifest entries that name one folder in `d3dm/`. One more file is
+> written outside the root: ./setup's note of what stage 0 installed, `~/Library/Caches/gameport-stage0-installed`.
+> Stage 1 deletes it once it has recorded it, and uninstall lists and removes it; it is not in the manifest.
 
 ### 4.4 Manifest (schema `bottlesmith.manifest/1`)
 
@@ -571,6 +610,16 @@ Rules for the manifest:
 
 `./setup --uninstall` calls `bin/bottlesmith uninstall` when Python is available. Otherwise it prints the root and
 launcher paths, read from `manifest.json` with `/usr/bin/plutil` (judge-12), so the user can remove them by hand.
+
+> **Amended (D-39, SEC-02, CR-06):** step 5: kept bottles keep their `games/<id>` records, and the README is never
+> written over a README.txt of the user's; when files that are not gameport's stay, it says to move them out before
+> `./setup` (45 otherwise). Step 6: in `bin/`, `cache/` and `games/` only gameport's own entries go (`bin/gameport`;
+> the downloads, GStreamer registries, launcher binary, licence texts and toolchain; `games/<id>` records with a
+> valid id and a `recipe.json` or `local.json`), each folder once it is empty. The plan names every game record it
+> removes or keeps and lists anything else as not gameport's, which stays. `layout.json` goes last, so a run that
+> leaves something still finds its root. Step 7: only manifest entries that name one folder in `d3dm/` go, and so
+> does ./setup's stage-0 note (§4.3, amended). Step 8: gameport's pin on winetricks comes off in either case,
+> before the `brew uses` check (§3.1, amended).
 
 ---
 
@@ -640,6 +689,12 @@ Rules for the tree:
   rule of the tool, not only of the skill.
 - Destructive verbs (`uninstall`, `game delete`, `gptk remove`, `runtime remove`, `store steam remove`) need a TTY
   confirmation or a `--confirm <id>` the user types.
+
+> **Amended (D-41):** the tree has `game undo ID [--confirm ID]`, and `game confirm ID` takes exactly one of
+> `--main-menu yes|no` and `--keep`, which keeps the pending change without a main-menu verdict (a tuning change, or
+> a fix that is not about the menu). An undo that restores a snapshot (a `game deps` install, a switch to another
+> runtime, a `game restore`) counts as a destructive verb: the snapshot takes the saved games back, so it needs the
+> id typed at a TTY or `--confirm <id>` (20).
 
 ### 5.3 Exit codes (single source of truth: `data/exit-codes.json`)
 
@@ -722,6 +777,18 @@ the README anchors agree, and that every code has at least one raise site and on
 | 102 | STORE_BOOTSTRAP_FAILED | store | a webhelper crash loop, or no sign-in window by the deadline (stores-32) | the next retry-ladder rung (§12) |
 | 130 / 143 | INTERRUPTED / TERMINATED | signal | SIGINT or SIGTERM: images detached, lock released, journal marked | rerun to resume |
 
+> **Amended (stage 3 review, 2026-11-19):** these rows now cover more cases; `data/exit-codes.json` holds the
+> current wording. 20: also an undo that restores a snapshot (§5.2, amended). 24: also links that lead out of the
+> game folder, dangle or loop (§7.4, amended). 26: every launch's preflight and a window-mode installer check it
+> now (§10.2, §7.5). 31: any lone file that is not a folder, an `.exe` or an `.msi` (a document, a `.dll`, a
+> script), while a DOS or 16-bit program is 38 whatever its name; 34 is left for an `.exe` or `.msi` without its
+> header and a folder without a program. 33: also a folder that holds `<root>`. 45: also an existing folder that
+> holds files gameport did not leave there, or that cannot be read (§4.1). 50: `--offline` covers only the runtime
+> and llvm-mingw (§3.2). 52: also native code outside Apple's two signed components. 54: also a known build whose
+> notices are missing or differ, and links out of `redist/lib` are now resolved as the kernel resolves them (§6.3).
+> 89: also a lost or changed notice (`gptk verify`, doctor). 91 and 92: a change while a game started from its
+> launcher runs is 92 when its wineserver is up (§2.4).
+
 Stage 0 uses the same numbers for its subset: 2, 3, 10, 11, 12, 26, 40, 41, 42, 43, 44, 46, 50, 51, 52 and 130.
 
 ### 5.4 Path input (typed, pasted, Finder-dragged)
@@ -755,6 +822,11 @@ Drag the game's folder or its installer into this window, then press Return.
 **Classifying the result:** a folder, a PE file (`.exe`: game or installer, decided by §7.5 detection, otherwise
 `--folder`/`--installer`, else 22), an `.msi`, or an unsupported type (31). For a lone game `.exe`, the folder is
 its parent and the exe is preselected.
+
+> **Amended (CR-02, CR-07):** item 7's refused locations (33) include a folder that holds `<root>`, such as
+> `~/Library/Application Support`, or `/Volumes/Games` after `setup --root /Volumes/Games/gameport`, and a lone
+> game `.exe` in such a folder. Any other lone file (a document, a `.dll`, a `.bat`, `.cmd` or `.sh` script, a file
+> with no extension) is 31 with a hint, while a DOS or 16-bit program is 38 whatever its name.
 
 ### 5.5 Setup flow
 
@@ -793,6 +865,14 @@ its parent and the exe is preselected.
    3. `sudo installer -pkg … -target /`, then `brew --version` (43).
 7. **Hand off:** `exec bin/bottlesmith setup --stage1 "$@"`.
 
+> **Amended (LIC-07, LIC-05; build-145):** step 5's prompt names "Apple's software licence agreement for Rosetta"
+> and says that Apple lists its licence agreements at https://www.apple.com/legal/sla/, the list Apple's own prompt
+> names and `--agree-to-license` skips; the `--agree-rosetta-license` help line and the notice that flag prints give
+> the same address. Step 7: stage 0 also appends each install (`clt`, `rosetta:prompt` or `rosetta:flag`, `homebrew`)
+> to `~/Library/Caches/gameport-stage0-installed`, so a run that stops before stage 1 records them keeps them.
+> Stage 1's stage0 step reads the note with `GAMEPORT_STAGE0_INSTALLED` and deletes it once recorded; until then
+> `setup --check` reports stage0 as pending (3). A note that cannot be written only warns (D-45).
+
 **Stage 1: `bottlesmith setup --stage1`** (Python; every item is a journaled step)
 
 1. **Root:** initialise and check the root (45); write `<root>/bin/bottlesmith` and `layout.json`.
@@ -811,6 +891,14 @@ its parent and the exe is preselected.
    GStreamer plugins and builds the registry ([spike], unity rec 1). Then gp-d3d11-smoke and gp-d3d12-smoke run,
    with the D3DMetal proof on GPTK engines and the fallback checks on `+none` (§11.4).
 7. **doctor:** print a summary.
+
+> **Amended (stage 3 review):** before the global lock and step 1, a `--gptk PATH` is read as step 5 reads it, by
+> stat alone. When it names no GPTK image (nothing there: 30; not a GPTK image: 54), `--dry-run` and `--check` say
+> that setup would stop with that code before its first step (they still exit 0 and 3), and a real run stops there
+> with nothing written to the root. Step 2 pins the winetricks it installs (§3.1, amended). In an `--offline` run,
+> step 4 takes llvm-mingw from the download cache or the offline folder (§3.2, amended). Step 5 prints each game
+> ported before the import that still plays on a `+none` engine, with `gameport game set <id> engine=default`, and
+> setup's JSON data carries that list as `provisional_games` (§6.6, amended).
 
 **Exit status:**
 - 0 when everything is done;
@@ -891,6 +979,12 @@ How the result is handled:
    - A different text hash is called out explicitly.
    - The Apache-2.0 file a full-toolkit image may carry is never shown as the licence (gptk-07, gptk rec 2).
 
+> **Amended (D-33, LIC-06):** step 2: there is no pager. At a TTY the whole converted text is printed first, with
+> every control character but newline and tab removed, since the text comes from the image; then come the scope
+> (for the licence text on record), where the text is saved, and the prompt. With `--accept-gptk-license` only the
+> path of the saved text is shown. Step 4: `image_sha256` is the `.dmg`'s, and null for a mounted volume or a
+> folder.
+
 ### 6.3 Mount, verify, copy, clear quarantine
 
 - **Mount:** `diskutil image attach --readOnly --nobrowse --mountPoint <root>/mnt/<op> <dmg> </dev/null`, with a
@@ -930,6 +1024,18 @@ How the result is handled:
 - **Record the variables the build supports:** scan the D3DMetal binary for `D3DM_*` names. Settings offer only
   names that are present (perf recs).
 
+> **Amended (D-32, D-08; SEC-01, LIC-03, SEC-05):** on the volume, a Mach-O outside `external/D3DMetal.framework`
+> and `external/libd3dshared.dylib` is refused with 52, since nothing verifies such code, and a link that leads out
+> of `redist/lib` is refused with 54. Links are resolved as the kernel resolves them, chains included and at most
+> 32 (build-135), and a dangling or looping link counts too. A known build is imported whole and must carry the
+> three notices as `data/gptk-builds.json` records them (54 otherwise). Any other build, an id not on record or one
+> whose files differ, brings only Apple's documented layout: the four layout folders, the seven forwarder DLLs,
+> their seven `.so` links and the two signed components. What lies outside it is named in the warning and in
+> import.json's `not_imported`, and leaves staging right after `ditto`, before the copy is re-checked and before
+> quarantine is removed, so it is never verified, cleared or published; the unrecognised-build warning names the
+> differences. `gptk verify` and doctor check `gptk/<id>/docs/` against import.json: a lost or changed notice is
+> 89, and a re-import restores it.
+
 ### 6.4 Engine assembly (Apple's files unmodified)
 
 1. **Clone:** `cp -c -R runtimes/<rt>/ tmp/<op>/engine/`. This is an APFS clone and took about 0 s in the spike
@@ -955,6 +1061,13 @@ How the result is handled:
 builtin for every bottle on the engine (gptk-43). Inspection therefore sends games that import `d3d10.dll` to the
 `+none` engine with DXVK (§8.3), rather than editing Apple's file set.
 
+> **Amended (D-08, LIC-03):** each engine also gets `apple-notices/`, read-only copies of `gptk/<gptk-id>/docs/`,
+> and the overlay check (doctor's `engine.<id>`, `gptk verify`) covers them. When only `apple-notices/` is missing
+> or differs, as in an engine assembled before the notices travelled with it, `gptk verify --repair`, `gptk use` and
+> `setup --repair` write `apple-notices/` again and keep the engine's files and its self-test verdict. While
+> `d3dmetal.metalfx` (§9) has placed Apple's `nvngx.dll` and `nvapi64.dll` in a bottle, the bottle's
+> `prefix/apple-notices/` holds that engine's notices; they go when no Apple file is placed there.
+
 ### 6.5 Side by side, switch, rollback
 
 - **Side by side.** Runtimes, GPTK builds and engines are separate folders, any number at once. `gptk list` and
@@ -979,6 +1092,12 @@ builtin for every bottle on the engine (gptk-43). Inspection therefore sends gam
 - **`remove ID`** exits 94 while any game or the default uses ID. It then needs confirmation (20) and removes the
   item through `host.remove()`.
 
+> **Amended (DOC-12, D-41):** `--game` assembles the engine if needed but runs no self-test; prove a new engine
+> first with `selftest all --engine <id> --require-d3dmetal`. The pre-switch snapshot is taken for every switch and
+> put back by its undo only when the runtime differs, not the Wine version alone. That undo, and a `--game`
+> rollback that runs it, needs the game's id typed at a TTY; otherwise it stops with 20 and names
+> `gameport game undo <id> --confirm <id>`.
+
 ### 6.6 Defined behaviour when no image is supplied
 
 - **`setup`** completes every other step, including the `+none` engine and its fallback self-test (D3D12 on
@@ -996,6 +1115,12 @@ builtin for every bottle on the engine (gptk-43). Inspection therefore sends gam
   silently.
 - **A launcher whose recipe requires d3dmetal** shows the code-13 alert in its preflight.
 - **`doctor`** reports `gptk` as failing with 13, or as a warning after `--no-gptk`.
+
+> **Amended (D-37, CR-04):** the import's result carries `provisional_games`, one `{id, title, command}` for each
+> game whose recipe is marked `gptk-absent` and whose bottle is still on a `+none` engine. `gptk import` prints them,
+> with `gameport gptk use <gptk-id>` first when the default engine has no GPTK part, and setup's gptk step prints
+> them and returns the same list in its JSON data. doctor checks the bottle's engine too, and keeping an engine
+> change onto a GPTK engine clears the recipe's mark.
 
 ### 6.7 Failure table
 
@@ -1035,6 +1160,9 @@ One bottle per game, so sync mode, settings and failures stay separate. Store cl
   disabled/<fix-id>/             files moved aside by reversible fixes, with a sha256 manifest
   exchange/                      the fallback z: target, only if the spike requires a z: drive
 ```
+
+> **Amended (D-41):** besides the newest 3, every `<UTC>-pre-undo` and `<UTC>-pre-restore` snapshot stays: none is
+> pruned or counted, since each holds the prefix an undo or a restore replaced, saved games included.
 
 The game copy lives in `prefix/drive_c/Games/<Folder>/`. Installers are staged in
 `prefix/drive_c/bottlesmith/installers/`, engine logs go to `C:\bottlesmith\logs\`, and test programs to
@@ -1124,6 +1252,13 @@ winegstreamer sets its own system path when the variable is unset (unity-46, uni
 | Symlinks pointing outside the source | refused unless `--allow-foreign-source` (`cp -R` copies links as links, rel-09) | same |
 | Quarantine on the source | preserved as is and reported in the plan; never stripped from game files (plat rec 7) | same |
 
+> **Amended (SEC-05, build-135):** a link "points outside the source" when the kernel would leave the folder
+> through it. Each link is resolved against the snapshot: the links on the way are followed, at most 32 as macOS
+> allows, and `..` climbs from the folder the path has really reached; a dangling or looping link counts too. The
+> same rule guards the GPTK image's `redist/lib` (54) and the runtime archive (56). A copy passes the isolation
+> check (§7.1 step 4) before it is renamed into place; a failure removes the partial copy and records nothing, so a
+> rerun copies again.
+
 bottlesmith never writes to the source in either mode:
 - inspection opens files read-only;
 - installers and their `.bin` parts are cloned into the bottle and run from there;
@@ -1162,6 +1297,11 @@ Silent switches hide the wizard, which is where the licence page lives (inferenc
 - **Watchdog for silent runs.** If `drive_c` stops growing for 5 minutes while gp-winlist shows a visible
   installer window, the run exits 19 and lists the window titles. After the deadline it exits 86, marks the
   bottle `dirty`, and `--resume` reruns the installer.
+
+> **Amended (CR-03, LIC-04):** a window run checks the desktop (Aqua) session first and stops with 26 before the
+> installer starts when there is none, as over SSH; a silent run starts as before. A `--silent` run records the
+> EULA acceptance in `state/licenses.json` before the installer starts, with the sha256 of the staged copy that
+> runs, so a port resumed after the original's volume is gone still records it.
 
 **Success** is judged by a new main executable, not by the exit code: NSIS installers return 0 or 512 (stores-07),
 and Inno returns 0 on success (rel-02). Failures give 81 with the log.
@@ -1422,6 +1562,11 @@ keys are refused, and so are:
 - file contents of any kind (names, sizes and hashes only);
 - files larger than 64 KB.
 
+> **Amended (D-46):** the first rule now reads: a unix path of two or more parts, `~/` or a lone `~` at the start of
+> a word, `$HOME` or `${HOME}`, and anything under `/Users`, `/home`, `/private`, `/Volumes` or `/var/folders`, also
+> with backslashes after it (`/Users\<name>`). A one-part `/word` is a Windows switch, which a GOG play task's
+> arguments may hold (compat-34), unless it holds `~` or `$HOME`; a `~` between spaces is punctuation.
+
 **File fixes are data.** Engine data (`data/engines.json`) defines the fixes an engine allows, such as the generic
 `move-aside` op with a glob. The code applies them generically. A fix moves files into
 `bottles/<id>/disabled/<fix-id>/` with a sha256 manifest and never renames in place. PCGamingWiki says renamed boot
@@ -1455,6 +1600,12 @@ is never overwritten, 94):
   - `BottlesmithTool` (`<root>/bin/bottlesmith`), `BottlesmithGameId` and `BottlesmithRoot`.
 - **`Contents/Resources/AppIcon.icns`:** extracted best-effort from the exe's `RT_GROUP_ICON` with `sips` and
   `iconutil` (base OS). If that fails, a generic icon is used. No binary is ever committed.
+
+> **Amended (D-43, DOC-03; build-150):** when `<Title>.app` in the launcher folder is another game's gameport
+> launcher, the bundle is `<Title> (<id>).app`; anything else in the way is still 94, and a conflict says whose
+> launcher is there. Behaviour step 2 also covers a tool that cannot run: the root's `bin/gameport` pointer outlives
+> a moved or deleted checkout, and sh then exits 126 or 127, so for either code the launcher shows the same alert
+> and exits 93 (`launcher/launcher.c`; Appendix C predates this).
 
 **Signing and stability:**
 - `codesign --force -s - <app>`, then `codesign --verify --strict` (works without the CLT, plat-43).
@@ -1490,6 +1641,10 @@ path.
 4. **After the game exits:** `wineserver -w` (with a timeout), the signature scan (§11.2), and the D3DMetal cache
    listing (§4.3). If the game ran for less than 30 s or a failure signature matched, an alert offers the
    diagnosis.
+
+> **Amended (CR-03, D-47):** the preflight starts with the desktop (Aqua) session (26), for every launch mode, since
+> a game window cannot open over SSH (rel-15). With `--from-launcher` the shared lock of step 2 is held until the
+> game and its wineserver exit, so a change made meanwhile is 92 (§2.4, amended).
 
 **Quitting:** `game stop` sends `wine taskkill /im <exe>`, which is WM_CLOSE; the example game quit within 1 s
 ([spike]). After a timeout comes `wineserver -k`.
@@ -1576,6 +1731,11 @@ path.
    - anti-cheat or DRM bypasses, Microsoft media DLLs and Steam downgrades are **never** proposed (compat rec 4,
      unity rec 6, stores-16).
 
+> **Amended (D-41):** in step 5, a change that is kept but was not about the main menu (a tuning change, or a fix
+> for another problem) is `game confirm <id> --keep`, which leaves the recipe's main-menu verdict and status as they
+> are. An undo that restores a snapshot needs the typed id or `--confirm <id>` (20), and its result names the
+> snapshot that keeps what it replaced (`kept_as`); undoing a setting or a file fix asks nothing.
+
 The person is the oracle for "the main menu was reached" (`game confirm`). There is no generic machine signal for
 it, and engine logs are engine-specific.
 
@@ -1614,6 +1774,10 @@ negative control", and signal 2 stays mandatory.
 | first run | plain `steam.exe`, no `-silent` and no `-noverifyfiles`, with a 30-minute deadline (stores rec 6, stores-08, stores-15). The first start downloads well over 362 MB (stores-50) | the state machine below | 102, 86 |
 | hygiene | only when no Steam process runs in the bottle: zero `HKCU\Software\Valve\Steam\ActiveProcess\pid` and delete htmlcache `Singleton*` and `*.lock` (stores-33, stores-48) | — | — |
 | stop | `steam.exe -shutdown` only while Steam runs (with no client it starts a 3-4 minute verify, stores-48), then `wineserver -w` with a timeout, then `-k` (stores rec 11) | — | 86 |
+
+> **Amended (LIC-05):** with `--silent --accept-installer-eula`, the install step first records the acceptance in
+> `state/licenses.json` (kind `installer-eula`, the sha256 of the allowlisted SteamSetup.exe that runs, `via`
+> flag), then runs `/S`.
 
 **The detector follows the bottle, not the first PID.** In the main session's spike, the first process exited 42
 while a relaunched `Steam.exe` kept running. Only a window titled "Steam" appeared in 2 minutes (judge-17, exp-11).
@@ -2006,6 +2170,12 @@ allowed-tools:
 | 27 | EPERM / EACCES | 16 / 32 |
 | 28 | a leading `-` (`-weird`) | treated as a path after `--` |
 | 29 | an embedded newline, or bidi or zero-width characters | 31, unless the raw name exists exactly |
+
+> **Amended (CR-02, CR-07):** two rows were added. Row 30: a folder that holds `<root>`
+> (`~/Library/Application Support`, or `/Volumes/Games` after `setup --root /Volumes/Games/gameport`), or a lone
+> game `.exe` in it, is 33. Row 31: a lone file that is not a folder, an `.exe` or an `.msi` (`readme.txt`, a
+> `.dll`, a `.bat`, `.cmd` or `.sh` script, no extension) is 31 plus a hint; a DOS or 16-bit program of any name is
+> 38.
 
 ### 14.4 CI (dormant while the repo is local-only)
 
@@ -2783,6 +2953,10 @@ These IDs come from the drafts' own appendices, not from the topic files.
 | exp-15 | AppleScript error numbers carry the exit status | designer probe; the launcher passes text as argv anyway |
 
 ## Appendix C. `launcher/stub.c` (compiled today, judge-15)
+
+> **Amended (DOC-03, build-150):** this is the listing the judge compiled. The tool builds `launcher/launcher.c`,
+> which uses the gameport names and handles one more case: when the tool exits 126 or 127, sh's codes for a
+> checkout that was moved or deleted, it shows the missing-or-moved alert and exits 93.
 
 ```c
 #include <CoreFoundation/CoreFoundation.h>

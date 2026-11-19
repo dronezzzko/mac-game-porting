@@ -17,7 +17,9 @@ bin/gameport game list
 ```
 
 `doctor` should exit 0 (warnings are fine). Note the example game's id from `game list`; the steps below call
-it `<id>`.
+it `<id>`. Tier B ported it twice, once by path and once by prompt, so it may be listed twice: either copy will
+do. The first copy's launcher is named after the game's title, and the second copy's has its id in brackets,
+`<Title> (<id>).app`.
 
 ## Part 1: play the example game (about 6 minutes)
 
@@ -34,11 +36,14 @@ it `<id>`.
 8. **Save:** save with the game's own save function, or play until it shows that it saved.
 9. **Reload:** quit from the game's own menu, double-click the launcher again and load the save. Your progress
    is there.
-10. Record that the main menu was reached:
+10. Quit the game from its own menu, then record that the main menu was reached:
 
     ```
     bin/gameport game confirm <id> --main-menu yes
     ```
+
+    While the game still runs, this stops with exit 92: quit it, or run `bin/gameport game stop <id>`, then run
+    the command again.
 
 ## Part 2: port a second game by path (about 4 minutes, plus the copy)
 
