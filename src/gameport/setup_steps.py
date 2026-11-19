@@ -18,6 +18,7 @@ from gameport import (
     download,
     engine,
     gptk_license,
+    helpers_build,
     layout,
     pins,
     rosetta,
@@ -288,10 +289,8 @@ class Stage1:
     # runtime -------------------------------------------------------------------------------------------
 
     def offline_dirs(self) -> list[str] | None:
-        if not self.args.offline:
-            return None
-        folder = state_mod.expand_home(self.args.offline, self.ctx.home)
-        return [os.path.abspath(os.path.join(self.ctx.cwd, folder))]
+        """--offline DIR as the runtime install takes it; the helpers build reads the same folders."""
+        return helpers_build.offline_dirs(self.ctx)
 
     def runtime_done(self) -> bool:
         rid = self.runtime_id
@@ -344,8 +343,11 @@ class Stage1:
 
     def helpers_step(self) -> Step:
         keep = " (keeping the toolchain)" if self.args.keep_toolchain else ", then delete the toolchain"
+        source = "fetch the pinned llvm-mingw"
+        if self.args.offline:
+            source = "take the pinned llvm-mingw from the download cache or the --offline folder"
         plan = (
-            f"fetch the pinned llvm-mingw and build the Windows test programs ({', '.join(peers.HELPERS)})"
+            f"{source} and build the Windows test programs ({', '.join(peers.HELPERS)})"
             f"{keep}; build the launcher binary with the Command Line Tools' clang"
         )
         return Step(

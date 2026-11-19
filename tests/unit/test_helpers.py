@@ -115,7 +115,7 @@ class BuildCase(unittest.TestCase):
         patcher = mock.patch.object(pins, "load", return_value={**real, "llvm_mingw": self.row})
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.fail: tuple[str, ...] = ()
+        self.failing: tuple[str, ...] = ()
 
     def ctx(self, *, dry_run: bool = False) -> types.SimpleNamespace:
         host = BuildHost(
@@ -124,7 +124,7 @@ class BuildCase(unittest.TestCase):
             environ={"HOME": self.r.home},
             dev=self.dev,
             top=self.row["top_dir"],
-            fail=self.fail,
+            fail=self.failing,
             dry_run=dry_run,
         )
         state = State(self.r.root, host, home=self.r.home)
@@ -225,7 +225,7 @@ class EnsureBuiltTest(BuildCase):
         self.assertEqual(helpers.ensure_built(self.ctx(dry_run=True), mode="check")["pending"], [])
 
     def test_compile_failure_is_selftest_failed(self) -> None:
-        self.fail = ("gp-d3d12-smoke",)
+        self.failing = ("gp-d3d12-smoke",)
         with self.assertRaises(GameportError) as caught:
             helpers.ensure_built(self.ctx())
         err = caught.exception
@@ -235,7 +235,7 @@ class EnsureBuiltTest(BuildCase):
         self.assertEqual(os.listdir(layout.tmp_dir(self.r.root)), [], "staging is removed")
 
     def test_launcher_failure_is_launcher_failed(self) -> None:
-        self.fail = ("launcher",)
+        self.failing = ("launcher",)
         with self.assertRaises(GameportError) as caught:
             helpers.ensure_built(self.ctx())
         self.assertEqual((caught.exception.code, caught.exception.name), (87, "LAUNCHER_FAILED"))

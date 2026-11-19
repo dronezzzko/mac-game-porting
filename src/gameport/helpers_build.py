@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from gameport import download, filetree, layout, pins, runtime_gates
+from gameport import state as state_mod
 from gameport.errors import REPO_DIR, GameportError
 from gameport.log import redact, utc_iso
 from gameport.steps import Step, run_steps
@@ -123,6 +124,16 @@ def toolchain_dir(root: str, row: dict[str, Any]) -> str:
     return os.path.join(os.path.dirname(layout.downloads_dir(root)), "llvm-mingw", str(row["version"]))
 
 
+def offline_dirs(ctx: Any) -> list[str] | None:
+    """The folder of this run's `setup --offline DIR` (~ expanded, from the folder setup ran in). Every pinned
+    archive of the run, the runtime's and llvm-mingw's, then comes from the download cache or there and never
+    over the network (download.fetch), whichever step needs it. None for a run without --offline."""
+    folder = getattr(getattr(ctx, "args", None), "offline", None)
+    if not folder:
+        return None
+    return [os.path.abspath(os.path.join(ctx.cwd, state_mod.expand_home(folder, ctx.home)))]
+
+
 def _failed(name: str, message: str, result: Any = None, **data: Any) -> GameportError:
     evidence = result.evidence(12) if result is not None else None
     next_step = {"command": "gameport selftest all --keep-bottle"} if name == "SELFTEST_FAILED" else None
@@ -142,6 +153,7 @@ class Build:
         self.compiler = os.path.join(self.toolchain, self.row["top_dir"], self.row["compiler"])
         self.keep = keep_toolchain
         self.launcher = launcher_path(self.root)
+        self.offline_dirs = offline_dirs(ctx)
 
     def built(self) -> bool:
         return is_build(self.final)
@@ -155,7 +167,9 @@ class Build:
     def fetch_toolchain(self) -> None:
         progress = bool(getattr(self.ctx, "interactive", False)) and not getattr(self.ctx, "json", False)
         label = f"llvm-mingw {self.row['version']}"
-        archive = download.fetch(self.host, self.root, self.row, progress=progress, label=label)
+        archive = download.fetch(
+            self.host, self.root, self.row, offline_dirs=self.offline_dirs, progress=progress, label=label
+        )
         tmp = self.host.makedirs(layout.tmp_dir(self.root))
         stage = os.path.join(tmp, f"llvm-mingw-{self.row['version']}")
         self.host.remove(stage)
@@ -261,10 +275,15 @@ class Build:
 
     def steps(self) -> list[Step]:
         shown = redact(self.final, self.host.home)
+        toolchain = f"llvm-mingw {self.row['version']}"
+        if self.offline_dirs is None:
+            source = f"download {toolchain}"
+        else:
+            source = f"take {toolchain} from the download cache or the --offline folder"
         return [
             Step(
                 name="helpers-toolchain",
-                plan=f"download llvm-mingw {self.row['version']} (sha256-checked) and extract it",
+                plan=f"{source} (sha256-checked) and extract it",
                 apply=self.fetch_toolchain,
                 probe=lambda: self.built() or self.toolchain_ready(),
                 verify=lambda: self.built() or self.toolchain_ready(),
