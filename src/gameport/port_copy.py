@@ -1,9 +1,10 @@
 """Copy mode and in-place mode (DESIGN 7.4). A copy is `cp -c -R` (an APFS clone on the root's volume, else
 a real copy, rel-09) into prefix/drive_c/Games/<Folder>.partial, checked by file count and bytes
-(SOURCE_CHANGED, 36) and with --verify-copy by sha256 on both sides (COPY_VERIFY_FAILED, 89), made writable
-for the user (cp keeps a read-only source's modes, and games write next to their program), then renamed into
-place. A full disk part-way is DISK_SPACE (44) with the partial copy removed. In place, dosdevices/g: points
-at the source. Nothing here writes to the source: it is only read."""
+(SOURCE_CHANGED, 36), with --verify-copy by sha256 on both sides (COPY_VERIFY_FAILED, 89) and by the bottle's
+isolation check (WINE_FAILED, 80), made writable for the user (cp keeps a read-only source's modes, and games
+write next to their program), then renamed into place and recorded as done. A full disk part-way is
+DISK_SPACE (44); a failed copy or check removes the partial copy. In place, dosdevices/g: points at the
+source. Nothing here writes to the source: it is only read."""
 
 from __future__ import annotations
 
@@ -91,6 +92,7 @@ def copy_game(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
             raise _changed(want, got, state.home, source)
         if record.get("verify_copy"):
             _verify(ctx, source, partial, set(left_out))
+        _require_isolated(ctx, record, partial)
         host.chmod_tree_user_writable(partial)
         host.rename(partial, final)
         record["copy"] = {
@@ -100,8 +102,18 @@ def copy_game(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
             "done": True,
         }
         port_state.save(state, record)
-        bottle.check_isolation(state, bottle.load(state, record["bottle"]))
     return record["copy"]
+
+
+def _require_isolated(ctx: Any, record: dict[str, Any], partial: str) -> None:
+    """The bottle, the partial copy included, passes the isolation check (WINE_FAILED, 80) before the copy
+    is renamed into place and recorded as done; otherwise the partial copy is removed, so a rerun copies
+    again."""
+    try:
+        bottle.check_isolation(ctx.state, bottle.load(ctx.state, record["bottle"]))
+    except GameportError:
+        ctx.host.remove(partial)
+        raise
 
 
 def _verify(ctx: Any, source: str, partial: str, left_out: set[str]) -> None:

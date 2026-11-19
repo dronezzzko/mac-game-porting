@@ -16,6 +16,7 @@ from gameport.errors import GameportError
 QUARANTINE = "com.apple.quarantine"
 XATTR = "/usr/bin/xattr"
 CHUNK = 1 << 20
+MAX_LINKS = 32
 _verified: dict[tuple[str, int, int], str] = {}
 
 Tree = dict[str, dict[str, Any]]
@@ -96,17 +97,59 @@ def differences(expected: Tree, actual: Tree, *, extra: bool = True, hashes: boo
     return found
 
 
+class _Unresolved(Exception):
+    """A link that is absolute, climbs above the top, dangles, or follows more than MAX_LINKS links."""
+
+
 def escaping_links(tree: Tree) -> list[str]:
-    """Links that are absolute or resolve outside the recorded tree, as "path -> target"."""
+    """Links that cannot be shown to stay inside the recorded tree, as "path -> target".
+
+    Each link is resolved against the tree as the kernel resolves it, not by its text alone: links met on the
+    way are followed and ".." leaves the folder the path has really reached, so a chain such as `self -> .`
+    with `out -> self/..` is caught. A link is reported when it or a link it passes through is absolute, when
+    it climbs above the top, when it names an entry its recorded folder lacks (a dangling link; names match
+    exactly as recorded), or when it follows more than MAX_LINKS links, where macOS stops with ELOOP
+    (build-135). The verdict does not depend on where the tree sits, so it holds for a copy as well. A folder
+    the tree does not record at all (a hand-made tree) is taken as written."""
     bad = []
     for rel, item in tree.items():
         if item.get("type") != "link":
             continue
-        target = str(item["target"])
-        resolved = os.path.normpath(os.path.join(os.path.dirname(rel), target))
-        if os.path.isabs(target) or resolved == ".." or resolved.startswith("../"):
-            bad.append(f"{rel} -> {target}")
+        try:
+            _follow(tree, rel.split("/")[:-1], str(item["target"]), [1])
+        except _Unresolved:
+            bad.append(f"{rel} -> {item['target']}")
     return bad
+
+
+def _follow(tree: Tree, folder: list[str], target: str, followed: list[int]) -> list[str]:
+    """Where target leads from folder (path parts below the top), following the tree's own links;
+    followed counts the links of the whole lookup."""
+    if os.path.isabs(target):
+        raise _Unresolved
+    parts = list(folder)
+    for name in target.split("/"):
+        here = tree.get("/".join(parts)) if parts else {"type": "dir"}
+        if here is not None and here.get("type") != "dir":
+            raise _Unresolved
+        if name in ("", "."):
+            continue
+        if name == "..":
+            if not parts:
+                raise _Unresolved
+            parts.pop()
+            continue
+        item = tree.get("/".join([*parts, name]))
+        if item is not None and item.get("type") == "link":
+            followed[0] += 1
+            if followed[0] > MAX_LINKS:
+                raise _Unresolved
+            parts = _follow(tree, parts, str(item["target"]), followed)
+        elif item is None and here is not None:
+            raise _Unresolved
+        else:
+            parts.append(name)
+    return parts
 
 
 def changed_paths(diffs: list[str]) -> list[str]:

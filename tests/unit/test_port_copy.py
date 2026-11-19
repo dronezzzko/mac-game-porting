@@ -1,7 +1,8 @@
 """Copy and in-place ports through cli.main on real temporary folders (DESIGN 7.4, 14.2): what a copy
 records, idempotent reruns, a full disk and a changing source part-way, --verify-copy, the g: drive, the
-launch at a terminal, an interrupted copy that resumes, --recipe FILE and curated recipes, B2's real
-recipe module, and DESIGN 14.2's test_source_never_written. A PortHost plays Wine and cp."""
+launch at a terminal, an interrupted copy that resumes, a chain of links out of the game folder and a copy
+that fails the isolation check (SEC-05), --recipe FILE and curated recipes, B2's real recipe module, and
+DESIGN 14.2's test_source_never_written. A PortHost plays Wine and cp."""
 
 from __future__ import annotations
 
@@ -25,8 +26,9 @@ from tests.unit.portkit import (
     times,
     tree_snapshot,
 )
+from tests.unit.test_filetree_links import plant_chain
 
-from gameport import changes, layout, ledger
+from gameport import bottle, changes, layout, ledger
 from gameport.errors import REPO_DIR
 from gameport.host import CP
 
@@ -186,6 +188,71 @@ class CopyTest(unittest.TestCase):
         self.assertEqual(code, 0, env)
         statuses = {s["name"]: s["status"] for s in env["data"]["steps"]}
         self.assertEqual((statuses["bottle-my-game"], statuses["copy"]), ("skipped", "done"))
+
+    def chained_game(self) -> tuple[str, list[str]]:
+        """A game folder whose links climb out by a chain (p1 -> deep/q/.., p2 -> p1/..) to a folder the
+        kernel really opens through leak; returns the folder and those links as "path -> target"."""
+        folder = self.p.game(UNITY)
+        secret = os.path.join(self.p.base, "secret")
+        os.makedirs(secret)
+        with open(os.path.join(secret, "private.txt"), "w", encoding="utf-8") as handle:
+            handle.write("not the game's\n")
+        leaving = plant_chain(folder, 2, "/secret")
+        with open(os.path.join(folder, "leak", "private.txt"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "not the game's\n")
+        return folder, sorted(f"{rel} -> {os.readlink(os.path.join(folder, rel))}" for rel in leaving)
+
+    def test_a_chain_of_links_out_of_the_game_folder_needs_the_opt_in(self) -> None:
+        folder, leaving = self.chained_game()
+        code, env, _ = self.p.port("--plan-only", "--", folder)
+        self.assertEqual((code, env["name"]), (24, "NEEDS_OPT_IN"), env)
+        self.assertEqual(sorted(env["data"]["links"]), leaving)
+        code, env, _ = self.p.port("--yes", "--allow-foreign-source", "--", folder)
+        self.assertEqual(code, 0, env)
+        record = self.p.record("my-game")["copy"]
+        self.assertEqual((sorted(record["left_out"]), record["done"]), (["leak", "p1", "p2"], True))
+        copy = self.p.drive_c("my-game", "Games", "My Game")
+        self.assertEqual(sorted(os.listdir(copy)), ["Game.exe", "Game_Data", "UnityPlayer.dll", "deep"])
+        self.assertEqual(os.readlink(os.path.join(copy, "deep", "q")), "..", "a link inside is kept")
+        state = self.p.w.state
+        self.assertEqual(bottle.isolation_violations(state, bottle.load(state, "my-game")), [])
+
+    def test_in_place_a_chain_of_links_out_needs_the_opt_in(self) -> None:
+        folder, leaving = self.chained_game()
+        code, env, _ = self.p.port("--yes", "--in-place", "--", folder)
+        self.assertEqual((code, env["name"]), (24, "NEEDS_OPT_IN"), env)
+        self.assertFalse(os.path.exists(layout.bottles_dir(self.p.root)), "refused before any bottle")
+        code, env, _ = self.p.port("--plan-only", "--in-place", "--allow-foreign-source", "--", folder)
+        self.assertEqual(code, 0, env)
+        warned = [line for line in env["data"]["warnings"] if "can follow this link out" in line]
+        self.assertEqual(sorted(line.split(": ", 1)[1] for line in warned), leaving)
+
+    def test_a_copy_that_fails_the_isolation_check_is_neither_published_nor_recorded(self) -> None:
+        """The game folder changes between the link check and the copy (a link is retargeted out of it): the
+        isolation check runs on the partial copy before the rename, removes it and records nothing, so a
+        resume copies again instead of skipping to a bottle that every launch would refuse."""
+        folder = self.p.game(UNITY)
+        os.symlink("Game_Data", os.path.join(folder, "Saves"))
+
+        def retargeted(argv: list[str]) -> tuple[int, bytes, bytes, bool]:
+            shutil.copytree(argv[-2], argv[-1], symlinks=True)
+            os.remove(os.path.join(argv[-1], "Saves"))
+            os.symlink(self.p.home, os.path.join(argv[-1], "Saves"))
+            return 0, b"", b"", False
+
+        self.p.cp_hook = lambda argv: retargeted(argv) if "-R" in argv and "Games" in argv[-1] else None
+        code, env, _ = self.p.port("--yes", "--", folder)
+        self.assertEqual((code, env["name"], env["step"]), (80, "WINE_FAILED", "copy"), env)
+        (line,) = env["data"]["links"]
+        self.assertTrue(line.endswith("Games/My Game.partial/Saves -> ~"), line)
+        self.assertEqual(os.listdir(self.p.drive_c("my-game", "Games")), [])
+        self.assertFalse((self.p.record("my-game").get("copy") or {}).get("done"))
+        code, env, _ = self.p.port("--resume", "my-game", "--plan-only")
+        self.assertEqual((code, env["data"]["pending"]), (0, ["copy", "baseline", "recipe"]))
+        self.p.cp_hook = None
+        code, env, _ = self.p.port("--resume", "my-game")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(os.readlink(self.p.drive_c("my-game", "Games", "My Game", "Saves")), "Game_Data")
 
     def test_a_recipe_file_sets_the_baseline(self) -> None:
         recipe = os.path.join(self.p.base, "shared.json")
