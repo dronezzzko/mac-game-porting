@@ -20,7 +20,7 @@ from tests.support.tmproots import make_dir, make_roots
 from tests.unit.bottlekit import GPTK_ENGINE, HOST_ENV, NONE_ENGINE, RUNTIME, WineHost, make_engine
 from tests.unit.test_helpers import make_helpers
 
-from gameport import bottle, cli, download, layout, store_steam, store_steam_detect, ui
+from gameport import bottle, cli, download, gptk_license, layout, store_steam, store_steam_detect, ui
 from gameport import store_steam_client as client
 from gameport import store_steam_install as setup
 from gameport.errors import GameportError
@@ -264,6 +264,35 @@ class InstallTest(SteamCase):
         self.install_to_sign_in()
         spawned = [c["argv"][1:] for c in self.host.calls if c.get("spawn")]
         self.assertIn([setup.WIN_INSTALLER], spawned)
+
+    def test_silent_install_records_the_eula_before_the_installer_runs(self) -> None:
+        on_record: list[list[dict[str, Any]]] = []
+        run_installer = setup.run_installer
+
+        def watched(
+            ctx: Any, record: dict[str, Any], data: dict[str, Any], *, silent: bool
+        ) -> dict[str, Any]:
+            on_record.append(gptk_license.acceptances(self.root))
+            return run_installer(ctx, record, data, silent=silent)
+
+        with mock.patch.object(setup, "run_installer", watched):
+            self.install_to_sign_in(silent=True, accept_installer_eula=True)
+        self.assertEqual(len(on_record), 1)
+        accepted = on_record[0]
+        self.assertEqual(len(accepted), 1, "on record before SteamSetup.exe /S skips its licence page")
+        self.assertEqual(
+            {k: v for k, v in accepted[0].items() if k != "accepted_at"},
+            {"kind": "installer-eula", "bottle": client.BOTTLE, "installer": "SteamSetup.exe",
+             "installer_sha256": hashlib.sha256(INSTALLER).hexdigest(), "via": "flag"},
+        )  # fmt: skip
+        self.assertRegex(accepted[0]["accepted_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(gptk_license.acceptances(self.root), accepted)
+        self.assertEqual(self.fail(store_steam.install, silent=True, accept_installer_eula=True).code, 18)
+        self.assertEqual(gptk_license.acceptances(self.root), accepted, "no installer ran, nothing accepted")
+
+    def test_window_mode_records_no_acceptance(self) -> None:
+        self.install_to_sign_in()
+        self.assertEqual(gptk_license.acceptances(self.root), [], "the user answers Steam's own window")
 
     def test_installer_deadline_is_timeout(self) -> None:
         self.host.spawn_scenarios.clear()
@@ -544,3 +573,17 @@ class CliTest(SteamCase):
         self.assertEqual((code, envelope["name"]), (20, "NEEDS_CONFIRMATION"))
         code, envelope = self.run_cli("store", "steam", "remove", "--confirm", "store-steam")
         self.assertEqual((code, envelope["data"]["removed"]), (0, True))
+
+    def test_silent_install_puts_the_eula_into_licenses_json(self) -> None:
+        self.winlist(UPDATING, times=3)
+        self.winlist(SIGN_IN.format(title="Sign in to Steam"))
+        self.steam_spawn()
+        code, _ = self.run_cli("store", "steam", "install", "--silent", "--accept-installer-eula")
+        self.assertEqual(code, 18)
+        with open(layout.licenses_json(self.root), encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertEqual(saved["schema"], gptk_license.SCHEMA)
+        self.assertEqual(
+            [(a["kind"], a["installer"], a["installer_sha256"], a["via"]) for a in saved["acceptances"]],
+            [("installer-eula", "SteamSetup.exe", hashlib.sha256(INSTALLER).hexdigest(), "flag")],
+        )

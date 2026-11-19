@@ -104,6 +104,19 @@ expect_installed() {
   fi
 }
 
+# expect_saved TOKENS: what ./setup keeps for stage 1 in ~/Library/Caches/gameport-stage0-installed until stage 1
+# records it ('' when there is no such file).
+expect_saved() {
+  saved=
+  if [ -f "$case_dir/home/Library/Caches/gameport-stage0-installed" ]; then
+    saved=$(/usr/bin/tr '\n' ' ' <"$case_dir/home/Library/Caches/gameport-stage0-installed")
+    saved=${saved% }
+  fi
+  if [ "$saved" != "$1" ]; then
+    note "kept for stage 1: '$saved', expected '$1'"
+  fi
+}
+
 expect_no_download_left() {
   for entry in "$case_dir/tmp"/* "$case_dir/tmp"/.[!.]*; do
     if [ -e "$entry" ] || [ -h "$entry" ]; then
@@ -163,7 +176,7 @@ make_base() {
   for tool in df launchctl sleep; do
     /bin/ln -s "$fakes/bin/$tool" "$base/bin/$tool"
   done
-  for tool in /bin/mv /bin/rm /usr/bin/getconf /usr/bin/mktemp /usr/bin/readlink /usr/bin/shasum /usr/bin/wc; do
+  for tool in /bin/mkdir /bin/mv /bin/rm /usr/bin/getconf /usr/bin/mktemp /usr/bin/readlink /usr/bin/shasum /usr/bin/wc; do
     /bin/ln -s "$tool" "$base$tool"
   done
   /bin/ln -s "$shell" "$base/bin/sh"
@@ -241,6 +254,7 @@ test_dry_run_changes_nothing() {
   done
   expect_no_handoff
   expect_no_download_left
+  expect_saved ""
 }
 
 test_check_pending() {
@@ -268,6 +282,7 @@ test_hand_off_passes_stage1_options() {
   expect_handoff setup --stage1 --non-interactive --no-homebrew \
     --gptk "/Volumes/My \"GPTK\" image's \$disk" --root "/tmp/a b"
   expect_installed ""
+  expect_saved ""
   expect_no_call "brew [--version]"
 }
 
@@ -363,6 +378,7 @@ test_clt_dialog_then_installed() {
   expect_calls 2 "sleep [10]"
   expect_handoff setup --stage1
   expect_installed clt
+  expect_saved clt
 }
 
 test_clt_dialog_timeout() {
@@ -430,6 +446,34 @@ test_rosetta_installed_with_flag() {
   expect_call "sudo [-n] [/usr/sbin/softwareupdate] [--install-rosetta] [--agree-to-license]"
   expect_handoff setup --stage1
   expect_installed rosetta:flag
+  expect_saved rosetta:flag
+}
+
+test_rosetta_kept_when_a_later_step_fails() {
+  have clt
+  extra_env="FAKE_SUDO_CACHED=1 FAKE_CURL_RC=6"
+  run --agree-rosetta-license
+  expect_exit 50
+  expect_call "sudo [-n] [/usr/sbin/softwareupdate] [--install-rosetta] [--agree-to-license]"
+  expect_no_handoff
+  expect_saved rosetta:flag
+  extra_env=FAKE_SUDO_CACHED=1
+  run
+  expect_exit 0
+  expect_calls 1 "softwareupdate [--install-rosetta]"
+  expect_installed homebrew
+  expect_saved "rosetta:flag homebrew"
+}
+
+test_note_that_cannot_be_kept_only_warns() {
+  have clt brew
+  : >"$case_dir/home/Library"
+  extra_env=FAKE_SUDO_CACHED=1
+  run --agree-rosetta-license
+  expect_exit 0
+  expect_text "could not note in ~/Library/Caches/gameport-stage0-installed that this run installed rosetta:flag"
+  expect_handoff setup --stage1
+  expect_installed rosetta:flag
 }
 
 test_rosetta_prompt_accepted() {
@@ -441,6 +485,7 @@ test_rosetta_prompt_accepted() {
   expect_call "sudo [-v]"
   expect_call "sudo [/usr/sbin/softwareupdate] [--install-rosetta] [--agree-to-license]"
   expect_installed rosetta:prompt
+  expect_saved rosetta:prompt
 }
 
 test_rosetta_prompt_declined() {
@@ -556,6 +601,7 @@ test_homebrew_installed() {
   expect_call "brew [--version] [env=111]"
   expect_handoff setup --stage1
   expect_installed homebrew
+  expect_saved homebrew
   expect_no_download_left
 }
 
@@ -810,6 +856,7 @@ test_not_arm64 test_old_macos test_root_refused test_macos_28_warns_about_rosett
 test_no_clt test_no_clt_without_desktop_session test_clt_dialog_open_already test_clt_dialog_then_installed
 test_clt_dialog_timeout test_clt_incomplete test_clt_old_python test_no_rosetta_noninteractive
 test_no_rosetta_install_fails test_rosetta_still_missing_after_install test_rosetta_installed_with_flag
+test_rosetta_kept_when_a_later_step_fails test_note_that_cannot_be_kept_only_warns
 test_rosetta_prompt_accepted test_rosetta_prompt_declined test_sudo_needs_password
 test_sudo_password_refused_at_terminal test_sudo_cache_expires_at_terminal test_sudo_cache_expires_without_terminal
 test_sudo_askpass test_sudo_askpass_fails test_not_admin

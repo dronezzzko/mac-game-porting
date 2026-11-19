@@ -16,11 +16,13 @@ import argparse
 import re
 from typing import Any
 
-from gameport import bottle, defaults, layout, proof, system
+from gameport import bottle, defaults, filetree, gptk_license, layout, proof, system
 from gameport import store_steam_client as client
 from gameport import store_steam_detect as detect
 from gameport import store_steam_install as setup
 from gameport.errors import GameportError
+from gameport.installer import EULA_KIND
+from gameport.log import utc_iso
 from gameport.steps import Step, run_steps
 
 BOTTLE = client.BOTTLE
@@ -94,6 +96,23 @@ def _bottle_record(ctx: Any, data: dict[str, Any], *, installed: bool = True) ->
     return record
 
 
+def record_eula(ctx: Any, data: dict[str, Any]) -> dict[str, Any]:
+    """--accept-installer-eula: the acceptance goes into state/licenses.json, with the sha256 of the
+    allowlisted copy about to run, before SteamSetup.exe /S skips its licence page (SPEC.md 5.4 Records)."""
+    root = ctx.state.root
+    item = {
+        "kind": EULA_KIND,
+        "bottle": BOTTLE,
+        "installer": data["installer"]["name"],
+        "installer_sha256": filetree.sha256_file(setup.installer_copy(root)),
+        "accepted_at": utc_iso(),
+        "via": "flag",
+    }
+    accepted = [*gptk_license.acceptances(root), item]
+    ctx.host.write_json(layout.licenses_json(root), {"schema": gptk_license.SCHEMA, "acceptances": accepted})
+    return item
+
+
 def _steps(ctx: Any, eid: str, data: dict[str, Any], silent: bool, notes: dict[str, Any]) -> list[Step]:
     state = ctx.state
 
@@ -104,6 +123,8 @@ def _steps(ctx: Any, eid: str, data: dict[str, Any], silent: bool, notes: dict[s
         notes["installer"] = setup.fetch(ctx, data)
 
     def install() -> None:
+        if silent:
+            record_eula(ctx, data)
         notes["install"] = setup.run_installer(ctx, record(), data, silent=silent)
 
     how = "SteamSetup.exe /S (you accepted Steam's licence)" if silent else "SteamSetup.exe in its own window"

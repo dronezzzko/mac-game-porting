@@ -32,6 +32,8 @@ CLT_POLL_LIMIT=180
 NOT_ADMIN_RC=67
 CURL_WRITE_ERROR_RC=23
 INSTALL_ROOM_KIB=1048576
+KEPT_DIR=Library/Caches
+KEPT_NAME=gameport-stage0-installed
 
 S=
 if [ "${GAMEPORT_TEST:-}" = 1 ]; then
@@ -46,6 +48,7 @@ GETCONF=$S/usr/bin/getconf
 ID=$S/usr/bin/id
 INSTALLER=$S/usr/sbin/installer
 LAUNCHCTL=$S/bin/launchctl
+MKDIR=$S/bin/mkdir
 MKTEMP=$S/usr/bin/mktemp
 MV=$S/bin/mv
 PKGUTIL=$S/usr/sbin/pkgutil
@@ -155,6 +158,16 @@ on_terminate() {
   trap - TERM
   cleanup
   kill -s TERM "$$"
+}
+
+# note_installed TOKEN: stage 1 learns what this run installed from GAMEPORT_STAGE0_INSTALLED, and also from
+# ~/Library/Caches/gameport-stage0-installed, which it deletes once recorded, so a run that stops first (a failed
+# download, an unsuitable root) does not lose a record such as Rosetta's licence acceptance.
+note_installed() {
+  installed="$installed $1"
+  if [ -z "${HOME:-}" ] || ! { "$MKDIR" -p "$HOME/$KEPT_DIR" && printf '%s\n' "$1" >>"$HOME/$KEPT_DIR/$KEPT_NAME"; } 2>/dev/null; then
+    warn "could not note in ~/$KEPT_DIR/$KEPT_NAME that this run installed $1; if setup stops before stage 1 records it, gameport's records will not show it"
+  fi
 }
 
 brew_run() {
@@ -472,7 +485,7 @@ install_clt() {
     "$SLEEP" "$CLT_POLL_SECONDS"
     polls=$((polls + 1))
   done
-  installed="$installed clt"
+  note_installed clt
   info "Command Line Tools installed ($dev)."
 }
 
@@ -490,7 +503,7 @@ install_rosetta() {
       "Run ./setup again; if Rosetta stays missing, install it yourself with: softwareupdate --install-rosetta" \
       "$rosetta_problem"
   fi
-  installed="$installed rosetta:$rosetta_via"
+  note_installed "rosetta:$rosetta_via"
   info "Rosetta 2 installed."
 }
 
@@ -602,7 +615,7 @@ install_homebrew() {
       "Run /opt/homebrew/bin/brew doctor and fix what it reports, or run ./setup --no-homebrew."
   fi
   cleanup
-  installed="$installed homebrew"
+  note_installed homebrew
   info "Homebrew $brew_version installed."
 }
 

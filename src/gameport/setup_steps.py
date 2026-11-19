@@ -35,6 +35,8 @@ from gameport.steps import Step
 
 ROSETTA_LICENSE = "rosetta"
 STAGE0_IDS = ("system:clt", "system:rosetta", "homebrew")
+# Under the home folder; ./setup's KEPT_DIR and KEPT_NAME name the same file.
+STAGE0_KEPT = ("Library", "Caches", "gameport-stage0-installed")
 HOST_FIELDS = ("schema", "macos", "build", "beta", "rosetta")
 
 
@@ -134,9 +136,24 @@ class Stage1:
 
     # stage-0 records -----------------------------------------------------------------------------------
 
+    def kept_path(self) -> str:
+        """./setup's note of what it installed, one GAMEPORT_STAGE0_INSTALLED token a line, kept until this
+        step records it: a run that stopped first (a failed download, an unsuitable root) left it behind."""
+        return os.path.join(self.ctx.home, *STAGE0_KEPT)
+
+    def stage0_environ(self) -> dict[str, str]:
+        """GAMEPORT_STAGE0_INSTALLED as the records read it: the kept tokens, then this run's, which win."""
+        try:
+            with open(self.kept_path(), encoding="utf-8", errors="replace") as handle:
+                kept = handle.read().split()
+        except OSError:
+            kept = []
+        tokens = [*kept, *(self.ctx.environ.get(system.STAGE0_ENV) or "").split()]
+        return {system.STAGE0_ENV: " ".join(tokens)}
+
     def _system_entry(self, entry_id: str, item: str, check: dict[str, Any]) -> dict[str, Any]:
         previous = self.state.manifest().find(entry_id) or {}
-        installed = system.stage0_installed(self.ctx.environ)
+        installed = system.stage0_installed(self.stage0_environ())
         entry = {
             "id": entry_id,
             "kind": "system",
@@ -159,7 +176,7 @@ class Stage1:
         homebrew = None if self.args.no_homebrew else self.probe("homebrew")
         if homebrew is not None and homebrew["status"] == "ok":
             previous = self.state.manifest().find("homebrew")
-            entries.append(brew.homebrew_entry(homebrew, self.ctx.environ, previous=previous))
+            entries.append(brew.homebrew_entry(homebrew, self.stage0_environ(), previous=previous))
         return entries
 
     def host_record(self) -> dict[str, Any]:
@@ -176,8 +193,8 @@ class Stage1:
 
     def rosetta_acceptance(self) -> dict[str, Any] | None:
         """The licence acceptance stage 0 reported for the Rosetta it installed, unless already on record for
-        this macOS build (stage 0 passes it only for the run that installed Rosetta)."""
-        via = system.stage0_installed(self.ctx.environ).get(ROSETTA_LICENSE)
+        this macOS build (reported by the run that installed Rosetta, and kept by ./setup until recorded)."""
+        via = system.stage0_installed(self.stage0_environ()).get(ROSETTA_LICENSE)
         build = self.probe("macos").get("build")
         if via not in rosetta.LICENSE_VIA:
             return None
@@ -187,6 +204,8 @@ class Stage1:
         return {"license": ROSETTA_LICENSE, "accepted_at": utc_iso(), "via": via, "macos_build": build}
 
     def stage0_done(self) -> bool:
+        if os.path.lexists(self.kept_path()):
+            return False
         manifest = self.state.manifest()
         if any(not same(manifest.find(entry["id"]), entry) for entry in self.stage0_entries()):
             return False
@@ -209,11 +228,18 @@ class Stage1:
             path = layout.licenses_json(self.root)
             records = [*gptk_license.acceptances(self.root), acceptance]
             self.host.write_json(path, {"schema": gptk_license.SCHEMA, "acceptances": records})
+        kept = self.kept_path()
+        if os.path.lexists(kept):
+            self.host.allow(kept, tree=False)
+            self.host.remove(kept)
 
     def stage0_plan(self) -> str:
         text = (
             "record the Command Line Tools, Rosetta 2 and Homebrew in the manifest, and the Mac in host.json"
         )
+        kept = self.kept_path()
+        if os.path.lexists(kept):
+            text += f", with what an earlier ./setup run installed (then delete {self.shown(kept)})"
         if safely(lambda: self.probe(ROSETTA_LICENSE)["status"] != "ok"):
             text += " (Rosetta 2 is missing: ./setup installs it first, after you accept its licence)"
         return text
