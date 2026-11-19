@@ -7,7 +7,7 @@
 verify:
 	@/bin/sh tools/verify.sh
 verify-hw:
-	@if [ -f tools/verify-hw.sh ]; then exec /bin/sh tools/verify-hw.sh; else echo 'make verify-hw: tools/verify-hw.sh is missing (the Tier B hardware checks are not written yet)' >&2; exit 1; fi
+	@if [ -f tools/verify-hw.sh ]; then exec /bin/sh tools/verify-hw.sh; else echo 'make verify-hw: tools/verify-hw.sh is missing from this checkout; restore it with git' >&2; exit 1; fi
 tools:
 	@/bin/sh tools/verify.sh tools
 lint:
