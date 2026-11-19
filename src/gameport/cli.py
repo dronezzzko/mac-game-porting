@@ -38,8 +38,8 @@ BACKENDS = "auto|d3dmetal|dxvk|wined3d|dxmt"
 # The DESIGN 5.2 tree. Options: "--flag" (on/off), "--opt META", "--opt META*" (repeatable), "--opt N#"
 # (whole number), "--opt a|b" (lower-case choices), "--opt a|b!" (required), "--opt [META]" (the value is
 # optional), "--opt META>dest". Positionals: "name", "name?", "name*", "name+", "name:a|b" (choices) and
-# "name?:a|b=default". A tuple holds mutually exclusive options. The last field names the value that takes
-# the words after `--`.
+# "name?:a|b=default". A tuple holds mutually exclusive options; a "!" on one of them requires exactly one.
+# The last field names the value that takes the words after `--`. OPTION_HELP gives each its --help line.
 LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
     ("setup", "set up this Mac (./setup runs this as --stage1)",
      (("--dry-run", "--check"), "--repair", ("--gptk PATH", "--no-gptk"), "--accept-gptk-license",
@@ -82,13 +82,14 @@ LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
     ("game stop", "quit a running game", ("id", "--force"), None),
     ("game set", "change exactly one setting", ("id", "assignment+", "--experimental"), None),
     ("game unset", "return one setting to its default", ("id", "key"), None),
-    ("game undo", "undo the last change", ("id",), None),
+    ("game undo", "undo the last change", ("id", "--confirm ID*"), None),
     ("game fix", "list, apply or revert a reversible file fix",
      ("id", "action:list|apply|revert", "target?"), None),
     ("game deps", "list or add a Windows dependency",
      ("id", "action:list|add", "target?", "--accept-installer-eula"), None),
     ("game diagnose", "explain the last launch and propose one change", ("id", "--run latest|UTC"), None),
-    ("game confirm", "record what you saw on screen", ("id", "--main-menu yes|no!"), None),
+    ("game confirm", "keep the pending change, and with --main-menu record what you saw on screen",
+     ("id", ("--main-menu yes|no!", "--keep")), None),
     ("game screenshot", "save a picture of the running game's window", ("id",), None),
     ("game recipe", "show or export the game's recipe", ("id", "--export [FILE]"), None),
     ("game launcher", "manage the Finder launcher",
@@ -104,6 +105,192 @@ LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
     ("store steam remove", "remove the Steam bottle", ("--confirm store-steam*",), None),
     ("help", "help topics: exit-codes", ("topic?:exit-codes", "--markdown"), None),
 ]  # fmt: skip
+
+GAME_ID = "the game's id (see game list)"
+GPTK_IMAGE = "your GPTK .dmg, mounted volume or folder (default: the image in /Volumes or ~/Downloads)"
+GPTK_LICENSE = "accept Apple's GPTK licence without the prompt; type it yourself, after reading the licence"
+ONE_GAME = "switch only this game, as a recorded change, instead of the default for new games"
+ROLL_BACK_ONE = "roll back only this game instead of the default for new games"
+GAME_PATH = "the game folder, its .exe or an installer; put it after --"
+# One --help line per option (by its flag) and positional (by its name) of each LEAVES command.
+OPTION_HELP: dict[str, dict[str, str]] = {
+    "setup": {
+        "--dry-run": "show every step's plan and change nothing",
+        "--check": "change nothing; exit 3 while a step would run (13 when only the GPTK import is left and "
+        "no image is found)",
+        "--repair": "re-check what setup installed, file by file, and repair it",
+        "--gptk": "import GPTK from this .dmg, mounted volume or folder instead of looking in /Volumes and "
+        "~/Downloads",
+        "--no-gptk": "set up without GPTK on purpose (setup then exits 0)",
+        "--accept-gptk-license": GPTK_LICENSE,
+        "--no-homebrew": "set up without Homebrew, so without winetricks and the dependencies it installs",
+        "--keep-toolchain": "keep the compiler that builds the test programs instead of deleting it",
+        "--skip-selftest": "skip the D3D11, D3D12 and media self-tests",
+        "--offline": "take the Wine runtime's archive from DIR instead of downloading it (its sha256 is "
+        "still checked)",
+        "--root": "keep gameport's state in DIR; a link at the default root path points there",
+        "--stage1": "the mark ./setup passes when it hands over; setup runs the same without it",
+    },
+    "doctor": {
+        "--deep": "also run the slow checks: every runtime file's sha256 and CrossOver's code signature",
+        "--strict": "also fail on the first warning that names an exit code",
+        "--game": "limit the per-item checks to this game's engine, bottle, launcher and recipe",
+    },
+    "uninstall": {
+        "--dry-run": "print the removal plan and change nothing",
+        "--delete-games": "delete the game bottles too, with their saved games; each is confirmed by its id",
+        "--keep-downloads": "keep the downloaded archives in the cache",
+        "--remove-brew-formulae": "also remove the Homebrew formulae gameport installed, while nothing else "
+        "needs them",
+        "--confirm": "type it yourself: uninstall, and with --delete-games each game's id (repeatable)",
+    },
+    "runtime install": {"id": "the pinned runtime to download and verify (see runtime list)"},
+    "runtime verify": {
+        "id": "the runtime to check (default: every installed one)",
+        "--deep": "also check every file's sha256",
+        "--repair": "repair what fails (implies --deep)",
+    },
+    "runtime use": {"id": "the installed runtime to switch to", "--game": ONE_GAME},
+    "runtime rollback": {"--game": ROLL_BACK_ONE},
+    "runtime remove": {
+        "id": "the runtime to remove, with its engines",
+        "--confirm": "the runtime's id, typed by you, to confirm the removal",
+    },
+    "gptk license": {"path": GPTK_IMAGE},
+    "gptk import": {
+        "path": GPTK_IMAGE,
+        "--accept-gptk-license": GPTK_LICENSE,
+        "--no-use": "assemble the new engine, but do not self-test it or make it the default",
+    },
+    "gptk verify": {
+        "id": "the GPTK build to check (default: every imported one)",
+        "--repair": "repair what fails: quarantine, read-only copies and engines that differ from the copy",
+    },
+    "gptk use": {"id": "the imported GPTK build, or none to run without D3DMetal", "--game": ONE_GAME},
+    "gptk rollback": {"--game": ROLL_BACK_ONE},
+    "gptk remove": {
+        "id": "the GPTK build to remove, with its engines",
+        "--confirm": "the build's id, typed by you, to confirm the removal",
+    },
+    "selftest": {
+        "api": "what to test: d3d11, d3d12, media or all (the default)",
+        "--engine": "the engine to test (default: the default engine)",
+        "--negative-control": "first run the D3D tests on the runtime's +none engine, which must "
+        "not look like D3DMetal",
+        "--keep-bottle": "keep the self-test bottle and its logs afterwards",
+        "--require-d3dmetal": "exit 84 when a rendering lacks either of the two D3DMetal proof signals",
+    },
+    "inspect": {
+        "--max-files": "walk at most N entries: a bigger folder is cut short instead of refused",
+        "path": GAME_PATH,
+    },
+    "port": {
+        "--name": "the game's title (default: from GOG's metadata, the installer or the folder name)",
+        "--id": "the game's id: lower-case letters, digits, '.', '_', '+' or '-' (default: from the title)",
+        "--exe": "the program that starts the game, relative to the game folder",
+        "--folder": "treat PATH as the game itself, not as an installer",
+        "--installer": "treat PATH as an installer that installs the game into the bottle",
+        "--in-place": "run the game from your folder instead of a copy; the game itself may then write there",
+        "--engine": "the engine to use, as <runtime>+<gptk> (default: picked with the backend)",
+        "--backend": "the graphics backend: auto (the default) picks by the game's graphics API; "
+        "dxmt is refused here",
+        "--silent": "run a known installer type without its window; you accept its licence at the prompt or "
+        "with --accept-installer-eula",
+        "--accept-installer-eula": "with --silent: accept the installer's licence, whose pages the silent "
+        "run skips",
+        "--recipe": "start from this recipe file's settings instead of a matching curated recipe",
+        "--plan-only": "show the plan and change nothing",
+        "--yes": "approve the plan (never a licence or a deletion)",
+        "--no-launch": "at a terminal, do not test-launch the game after the port",
+        "--allow-foreign-source": "allow a game inside another Wine prefix or Steam library; it is then "
+        "always copied",
+        "--verify-copy": "check every copied file's sha256 against the game folder (exit 89 on a difference)",
+        "--timeout": "seconds an installer may run before it is stopped (default 3600)",
+        "--resume": "continue the port with this id where it stopped, with the options it started with",
+        "path": GAME_PATH,
+    },
+    "game show": {"id": GAME_ID},
+    "game settings": {"id": GAME_ID},
+    "game history": {"id": GAME_ID},
+    "game logs": {
+        "id": GAME_ID,
+        "--path": "print only the folder that holds the launch logs",
+        "--last": "show the log tails of the newest N runs (default 1)",
+    },
+    "game launch": {
+        "id": GAME_ID,
+        "--diagnose": "like --test, also capturing windows, processes and the GStreamer and D3DMetal logs",
+        "--test": "watch for the game's window and the D3DMetal proof; exit 23 then asks you to look at it",
+        "--timeout": "seconds a test launch waits for the game's window (default 180)",
+        "--from-launcher": "the Finder launcher's mode: wait until the game quits and alert on a failure",
+    },
+    "game stop": {
+        "id": GAME_ID,
+        "--force": "end the bottle's Wine processes at once instead of asking the game to close",
+    },
+    "game set": {
+        "id": GAME_ID,
+        "assignment": "the one setting to change, as KEY=VALUE (see game settings)",
+        "--experimental": "allow a value marked experimental, after reading its warning",
+    },
+    "game unset": {"id": GAME_ID, "key": "the setting to return to its default"},
+    "game undo": {
+        "id": GAME_ID,
+        "--confirm": "the game's id, typed by you, to confirm an undo that puts a snapshot back, which "
+        "rolls the saved games back too",
+    },
+    "game fix": {
+        "id": GAME_ID,
+        "action": "list the fixes, or apply or revert one",
+        "target": "the fix's id, for apply and revert",
+    },
+    "game deps": {
+        "id": GAME_ID,
+        "action": "list the allowed dependencies, or add one",
+        "target": "the dependency to add, by its winetricks verb",
+        "--accept-installer-eula": "accept the licence of the dependency you add, such as Microsoft's for "
+        "corefonts",
+    },
+    "game diagnose": {
+        "id": GAME_ID,
+        "--run": "the launch to explain: latest (the default) or its UTC folder name from game logs",
+    },
+    "game confirm": {
+        "id": GAME_ID,
+        "--main-menu": "keep the pending change and record whether the game's main menu is on screen",
+        "--keep": "keep the pending change and leave the main-menu verdict and the status as they are",
+    },
+    "game screenshot": {"id": GAME_ID},
+    "game recipe": {
+        "id": GAME_ID,
+        "--export": "write a validated copy to FILE, or without FILE to games/<id>/export/",
+    },
+    "game launcher": {
+        "id": GAME_ID,
+        "action": "make, check, make again or remove the game's Finder launcher",
+        "--dir": "with create or rebuild: put the launcher in DIR instead of the launcher folder (by default "
+        "~/Applications/Gameport)",
+    },
+    "game snapshot": {"id": GAME_ID},
+    "game restore": {"id": GAME_ID, "snapshot": "the snapshot to restore (see game history)"},
+    "game delete": {
+        "id": GAME_ID,
+        "--confirm": "the game's id, typed by you, to confirm deleting it with its saved games",
+    },
+    "recipe validate": {"file": "the recipe file to check"},
+    "store steam install": {
+        "--silent": "run Steam's installer without its window; needs --accept-installer-eula",
+        "--accept-installer-eula": "with --silent: accept Steam's installer licence, whose page the silent "
+        "run skips",
+    },
+    "store steam remove": {
+        "--confirm": "type store-steam yourself to confirm deleting the Steam bottle and its games",
+    },
+    "help": {
+        "topic": "the help topic: exit-codes prints the exit-code table",
+        "--markdown": "print the table as Markdown",
+    },
+}
 
 
 def handler_name(verb: str) -> str:
@@ -163,7 +350,7 @@ def _common(parser: argparse.ArgumentParser, *, top: bool = False, root: bool = 
     talk.add_argument("--quiet", help="less progress on stderr", **flag)
 
 
-def _add_spec(parser: Any, spec: str) -> None:
+def _add_spec(parser: Any, spec: str, helps: Mapping[str, str]) -> None:
     if not spec.startswith("--"):
         text, _, default = spec.partition("=")
         name, _, choices = text.partition(":")
@@ -172,11 +359,12 @@ def _add_spec(parser: Any, spec: str) -> None:
         kwargs.update(
             {"choices": choices.split("|")} if choices else {"metavar": METAVARS.get(name, name.upper())}
         )
-        parser.add_argument(name, **kwargs, **({"default": default} if default else {}))
+        parser.add_argument(name, help=helps.get(name), **kwargs, **({"default": default} if default else {}))
         return
     name, _, meta = spec.partition(" ")
     meta, _, dest = meta.partition(">")
     kwargs = {"dest": dest} if dest else {}
+    kwargs["help"] = helps.get(name)
     if not meta:
         parser.add_argument(name, action="store_true", **kwargs)
         return
@@ -218,13 +406,14 @@ def build_parser() -> argparse.ArgumentParser:
                 subs[prefix].required = True
         leaf = subs[key[:-1]].add_parser(key[-1], help=text, description=text, allow_abbrev=False)
         _common(leaf, root=key != ("setup",))
+        helps = OPTION_HELP.get(name, {})
         for spec in specs:
             if isinstance(spec, tuple):
-                exclusive = leaf.add_mutually_exclusive_group()
+                exclusive = leaf.add_mutually_exclusive_group(required=any(s.endswith("!") for s in spec))
                 for item in spec:
-                    _add_spec(exclusive, item)
+                    _add_spec(exclusive, item.rstrip("!"), helps)
             else:
-                _add_spec(leaf, spec)
+                _add_spec(leaf, spec, helps)
         leaf.set_defaults(_leaf=key, _rest=rest, **({rest: []} if rest == "game_args" else {}))
     return parser
 

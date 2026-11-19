@@ -4,14 +4,16 @@ launch and stop, and deleting a game only after its id is typed or --confirm is 
 
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from unittest import mock
 
 from tests.support.tmproots import tree_snapshot
-from tests.unit.gamekit import EXE, GAME, GPTK_ENGINE, WINDOW, GameWorld, Windows
+from tests.unit.gamekit import EXE, GAME, GPTK_ENGINE, WINDOW, GameWorld, Windows, write_run
 
-from gameport import launcher, layout, ledger, peers, recipe, runlogs
+from gameport import changes, launcher, layout, ledger, peers, recipe, runlogs
+from gameport.errors import GameportError
 
 
 class CommandTest(unittest.TestCase):
@@ -62,15 +64,98 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, env["data"]["kept"]), (0, None))
         self.assertEqual(recipe.load(self.w.root, GAME)["status"], "working")
 
+    def test_confirm_keep_keeps_the_change_and_leaves_the_verification(self) -> None:
+        """A tuning keep, or "better" for a problem that is not about the menu, records no menu verdict, even
+        when the last launch saw the window and proved D3DMetal."""
+        write_run(
+            self.w, {runlogs.LAUNCH_JSON: json.dumps({"window": {"seen": True}, "proof": {"proven": True}})}
+        )
+        self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--keep", "--main-menu", "yes")
+        self.assertEqual((code, env["name"]), (2, "USAGE"))
+        self.assertEqual(ledger.pending(self.w.state, GAME)["key"], "hud.enabled", "nothing was kept")
+        before = recipe.load(self.w.root, GAME)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--keep")
+        self.assertEqual((code, env["data"]["kept"]["key"]), (0, "hud.enabled"), env)
+        self.assertEqual(ledger.changes(self.w.state, GAME)[0]["result"], "kept")
+        self.assertIsNone(ledger.pending(self.w.state, GAME))
+        doc = recipe.load(self.w.root, GAME)
+        self.assertEqual(doc["settings"], {"hud.enabled": "on"})
+        self.assertEqual((doc["verification"], doc["status"]), (before["verification"], before["status"]))
+        self.assertEqual(doc["engine"], before["engine"])
+        self.assertEqual([(h["change"], h["result"]) for h in doc["history"]], [("hud.enabled=on", "kept")])
+        self.assertNotIn("reached", doc["history"][0]["evidence"])
+        data = env["data"]
+        self.assertEqual((data["main_menu"], data["status"]), ("unconfirmed", "untested"))
+        self.assertIn("kept", env["message"])
+
+    def test_confirm_keep_on_a_working_game_adds_no_menu_entry(self) -> None:
+        self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "yes")
+        self.w.cli("--json", "game", "set", GAME, "cpu.advertise_avx=on")
+        before = recipe.load(self.w.root, GAME)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--keep")
+        self.assertEqual(code, 0, env)
+        doc = recipe.load(self.w.root, GAME)
+        self.assertEqual((doc["status"], doc["verification"]), ("working", before["verification"]))
+        self.assertEqual([h["result"] for h in doc["history"]], ["confirmed", "kept"])
+        self.assertEqual((env["data"]["main_menu"], env["data"]["status"]), ("reached", "working"))
+
+    def test_confirm_keep_without_a_pending_change_records_nothing(self) -> None:
+        path = layout.game_recipe(self.w.root, GAME)
+        with open(path, "rb") as handle:
+            before = handle.read()
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--keep")
+        self.assertEqual((code, env["data"]["kept"]), (0, None))
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+        self.assertEqual(ledger.changes(self.w.state, GAME), [])
+
     def test_undo_follows_into_the_recipe(self) -> None:
+        real, received = changes.undo_last, []
+
+        def undo_last(ctx, bottle_id, handlers=None, *, confirm):
+            received.append(confirm)
+            return real(ctx, bottle_id, handlers)
+
         self.w.cli("--json", "game", "set", GAME, "hud.enabled=on")
         self.w.cli("--json", "game", "confirm", GAME, "--main-menu", "no")
-        code, env, _ = self.w.cli("--json", "game", "undo", GAME)
-        self.assertEqual((code, env["data"]["undone"]["key"]), (0, "hud.enabled"))
-        doc = recipe.load(self.w.root, GAME)
-        self.assertEqual((doc["settings"], doc["history"][-1]["result"]), ({}, "undone"))
-        code, env, _ = self.w.cli("--json", "game", "undo", GAME)
-        self.assertEqual((code, env["name"]), (96, "NOTHING_TO_UNDO"))
+        with mock.patch.object(changes, "undo_last", undo_last):
+            code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+            self.assertEqual((code, env["data"]["undone"]["key"]), (0, "hud.enabled"))
+            doc = recipe.load(self.w.root, GAME)
+            self.assertEqual((doc["settings"], doc["history"][-1]["result"]), ({}, "undone"))
+            code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+            self.assertEqual((code, env["name"]), (96, "NOTHING_TO_UNDO"))
+        self.assertEqual(received, [[], []])
+
+    def test_undo_hands_the_typed_confirmation_to_the_change_module(self) -> None:
+        """An undo that puts a snapshot back rolls saved games back too, so changes.undo_last gets the ids the
+        user typed with --confirm; when it refuses, the recipe stays as it was."""
+        seen = []
+        undone = {
+            "seq": 1,
+            "kind": "deps",
+            "key": "vcrun2022",
+            "before": None,
+            "after": "installed",
+            "at": None,
+        }
+
+        def undo_last(ctx, bottle_id, handlers=None, *, confirm):
+            seen.append((bottle_id, confirm, sorted(handlers or {})))
+            if GAME not in confirm:
+                raise GameportError("NEEDS_CONFIRMATION", f"{bottle_id} was not typed: nothing was undone")
+            return {"bottle": bottle_id, "undone": undone, "message": "undid change 1"}
+
+        before = recipe.load(self.w.root, GAME)
+        with mock.patch.object(changes, "undo_last", undo_last):
+            code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+            self.assertEqual((code, env["name"]), (20, "NEEDS_CONFIRMATION"))
+            self.assertEqual(recipe.load(self.w.root, GAME), before)
+            code, env, _ = self.w.cli("--json", "game", "undo", GAME, "--confirm", GAME)
+            self.assertEqual((code, env["data"]["undone"]["key"]), (0, "vcrun2022"), env)
+        self.assertEqual(seen, [(GAME, [], ["fix"]), (GAME, [GAME], ["fix"])])
+        self.assertEqual(recipe.load(self.w.root, GAME)["history"][-1]["result"], "undone")
 
     def test_list_show_settings_history(self) -> None:
         code, env, _ = self.w.cli("--json", "game", "list")
@@ -205,6 +290,45 @@ class DeleteTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(app), "a changed launcher is left")
         self.assertEqual(len(env["data"]["kept"]), 1)
         self.assertEqual(tree_snapshot(self.w.source), before)
+
+    def test_delete_removes_only_folders_directly_below_the_shader_cache(self) -> None:
+        """A cache entry of the game whose path is not one folder in $DARWIN_USER_CACHE_DIR/d3dm/ is never
+        deleted: not the shared folder itself, not a path that climbs out of it, not a nested one, not a home
+        folder."""
+        shared = os.path.join(self.w.cache, "d3dm")
+        ours = os.path.join(shared, EXE)
+        os.makedirs(ours)
+        kept = {
+            "all": ("$DARWIN_USER_CACHE_DIR/d3dm/", os.path.join(shared, "GalaxyClient.exe")),
+            "up": ("$DARWIN_USER_CACHE_DIR/d3dm/../precious", os.path.join(self.w.cache, "precious")),
+            "nested": ("$DARWIN_USER_CACHE_DIR/d3dm/Other.exe/x", os.path.join(shared, "Other.exe", "x")),
+            "saves": ("~/Documents/My Saves", os.path.join(self.w.home, "Documents", "My Saves")),
+        }
+        entries = {EXE: f"$DARWIN_USER_CACHE_DIR/d3dm/{EXE}", **{k: path for k, (path, _) in kept.items()}}
+        for _, folder in kept.values():
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "mine.txt"), "w") as handle:
+                handle.write("not gameport's")
+        manifest = self.w.state.manifest()
+        for name, path in entries.items():
+            entry = {
+                "id": runlogs.cache_id(GAME, name),
+                "kind": "external-cache",
+                "owned": True,
+                "path": path,
+            }
+            manifest.add_entry({**entry, "game": GAME})
+        code, env, _ = self.w.cli("--json", "game", "delete", GAME, "--confirm", GAME)
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(ours))
+        for _, folder in kept.values():
+            self.assertTrue(os.path.isfile(os.path.join(folder, "mine.txt")), folder)
+        self.assertEqual(env["data"]["cache_removed"], [entries[EXE]])
+        left = sorted(path for path, _ in kept.values())
+        self.assertEqual(sorted(env["data"]["cache_left"]), left)
+        self.assertIn("not a D3DMetal cache folder", env["message"])
+        self.w.state.manifest(reload=True)
+        self.assertEqual(sorted(e["path"] for e in runlogs.cache_entries(self.w.state, GAME)), left)
 
     def test_delete_at_a_terminal(self) -> None:
         code, _, _ = self.w.cli("game", "delete", GAME, stdin="nope\n", tty=True)

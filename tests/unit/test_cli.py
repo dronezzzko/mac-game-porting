@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -48,10 +49,12 @@ COMMAND_LINES = [
     "game launch demo --diagnose --test --timeout 30 --from-launcher -- -screen-fullscreen 0",
     "game stop demo --force", "game set demo hud.enabled=on",
     "game set demo d3dmetal.frame_generation=on --experimental", "game unset demo hud.enabled",
-    "game undo demo", "game fix demo list", "game fix demo apply boot-videos-aside",
+    "game undo demo", "game undo demo --confirm demo", "game fix demo list",
+    "game fix demo apply boot-videos-aside",
     "game fix demo revert boot-videos-aside", "game deps demo list", "game deps demo add vcrun2022",
     "game diagnose demo", "game diagnose demo --run latest", "game confirm demo --main-menu yes",
-    "game confirm demo --main-menu no", "game recipe demo", "game recipe demo --export",
+    "game confirm demo --main-menu no", "game confirm demo --keep", "game recipe demo",
+    "game recipe demo --export",
     "game recipe demo --export r.json", "game launcher demo create",
     "game launcher demo verify --dir /Apps", "game launcher demo rebuild", "game launcher demo remove",
     "game snapshot demo", "game restore demo 20261118T193000Z-before", "game delete demo --confirm demo",
@@ -85,6 +88,16 @@ BAD_LINES = {
 
 def parse(line: str):
     return cli.parse_argv(shlex.split(line))
+
+
+def leaf_parsers(parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()):
+    """(command words, parser) for every leaf of the command tree."""
+    subs = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
+    if not subs:
+        yield prefix, parser
+        return
+    for name, child in subs[0].choices.items():
+        yield from leaf_parsers(child, (*prefix, name))
 
 
 class ParserTest(unittest.TestCase):
@@ -181,6 +194,60 @@ class ParserTest(unittest.TestCase):
 
     def test_version_needs_no_command(self) -> None:
         self.assertTrue(parse("--version").version)
+
+    def test_confirm_takes_a_menu_verdict_or_keep(self) -> None:
+        keep = parse("game confirm demo --keep")
+        self.assertEqual((keep.keep, keep.main_menu), (True, None))
+        menu = parse("game confirm demo --main-menu no")
+        self.assertEqual((menu.keep, menu.main_menu), (False, "no"))
+        wrong = {
+            "game confirm demo": "one of the arguments --main-menu --keep is required",
+            "game confirm demo --main-menu yes --keep": "--keep: not allowed with argument --main-menu",
+        }
+        for line, fragment in wrong.items():
+            with self.subTest(line=line):
+                with self.assertRaises(GameportError) as caught:
+                    parse(line)
+                self.assertEqual((caught.exception.name, caught.exception.code), ("USAGE", 2))
+                self.assertIn(fragment, caught.exception.message)
+
+    def test_undo_takes_typed_confirmations(self) -> None:
+        self.assertEqual(parse("game undo demo").confirm, [])
+        self.assertEqual(parse("game undo demo --confirm demo --confirm x").confirm, ["demo", "x"])
+
+
+class HelpTextTest(unittest.TestCase):
+    """`--help` after any command says what each of its options and positionals does, in one line."""
+
+    def test_every_option_and_positional_has_one_line_of_help(self) -> None:
+        missing = []
+        for words, leaf in leaf_parsers(cli.build_parser()):
+            for action in leaf._actions:
+                text = action.help
+                if not isinstance(text, str) or not text.strip() or text == argparse.SUPPRESS or "\n" in text:
+                    name = "/".join(action.option_strings) or action.dest
+                    missing.append(f"{' '.join(words)}: {name}")
+        self.assertEqual(missing, [])
+
+    def test_help_texts_belong_to_real_options(self) -> None:
+        leaves = dict(leaf_parsers(cli.build_parser()))
+        self.assertLessEqual(set(cli.OPTION_HELP), {name for name, *_ in cli.LEAVES})
+        for name, texts in cli.OPTION_HELP.items():
+            actions = leaves[tuple(name.split())]._actions
+            known = {a.option_strings[0] if a.option_strings else a.dest for a in actions}
+            with self.subTest(command=name):
+                self.assertLessEqual(set(texts), known)
+
+    def test_help_output_shows_every_text(self) -> None:
+        for words, leaf in leaf_parsers(cli.build_parser()):
+            with self.subTest(command=" ".join(words)):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as caught:
+                    cli.parse_argv([*words, "--help"])
+                self.assertEqual(caught.exception.code, 0)
+                shown = "".join(out.getvalue().split())
+                for action in leaf._actions:
+                    self.assertIn("".join(str(action.help).split()), shown)
 
 
 class FakeModule:

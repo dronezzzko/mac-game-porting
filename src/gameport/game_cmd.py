@@ -1,8 +1,8 @@
 """`gameport game ...` (DESIGN.md section 5.2): the handlers behind cli.py's dispatch table (game_cmd:<verb>;
 list, set and undo's neighbours are list_ and set_). Changes go through gameport.changes, one at a time;
-`game confirm` gives a pending change its kept verdict and records in the recipe whether the main menu was
-reached; deletions need the game id typed at a terminal or a --confirm the user typed (NEEDS_CONFIRMATION,
-20, otherwise): a bottle holds the game's saved games."""
+`game confirm` gives a pending change its kept verdict and, with --main-menu, records in the recipe whether
+the main menu was reached; deletions need the game id typed at a terminal or a --confirm the user typed
+(NEEDS_CONFIRMATION, 20, otherwise): a bottle holds the game's saved games."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from gameport import (
     recipe_new,
     runlogs,
     system,
+    uninstall_plan,
     winerun,
 )
 from gameport import diagnose as diagnosis
@@ -31,6 +32,8 @@ from gameport import recipe as recipes
 from gameport import screenshot as screenshots
 from gameport.errors import GameportError
 from gameport.log import redact
+
+KEEP_VERDICT = "kept without a main-menu verdict"
 
 
 def _bottle(ctx: Any, game_id: str) -> str:
@@ -95,10 +98,12 @@ def _change_text(entry: dict[str, Any]) -> str:
 
 
 def undo(ctx: Any, args: Any) -> dict[str, Any]:
-    """`game undo ID`: the newest pending or kept change is reverted, and the recipe follows the bottle."""
+    """`game undo ID [--confirm ID]`: the newest pending or kept change is reverted, and the recipe follows
+    the bottle. The typed ids go to changes.undo_last, which asks before an undo that puts a snapshot back
+    (the saved games roll back with it)."""
     state, game_id = ctx.state, args.id
     bottle_id = _bottle(ctx, game_id)
-    result = changes.undo_last(ctx, bottle_id, handlers={"fix": fixes.undo_step})
+    result = changes.undo_last(ctx, bottle_id, handlers={"fix": fixes.undo_step}, confirm=args.confirm)
     record = bottle.load(state, bottle_id)
     undone = result["undone"]
 
@@ -141,9 +146,48 @@ def _checked_on(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
     return {"macos": macos or None, "runtime": part["min_runtime"], "gptk": part["min_gptk"]}
 
 
+def _record_kept(
+    doc: dict[str, Any], record: dict[str, Any], kept: dict[str, Any] | None, verdict: str
+) -> None:
+    """The recipe follows the bottle after a keep: its settings, a kept dependency or engine, the history."""
+    recipes.sync_from_bottle(doc, record)
+    if kept:
+        if kept.get("kind") == "deps" and kept.get("key") not in doc["bottle"]["deps"]:
+            doc["bottle"]["deps"].append(kept["key"])
+        if kept.get("kind") == "engine":
+            has_gptk = layout.split_engine_id(record["engine"])[1] is not None
+            doc["engine"]["requires"] = ["d3dmetal"] if has_gptk else []
+        doc["history"].append(recipes.history_item(_change_text(kept), "kept", verdict))
+
+
+def _keep(ctx: Any, game_id: str) -> dict[str, Any]:
+    """`game confirm ID --keep`: the pending change is kept; the recipe's verification and status stay as they
+    are, since nobody said whether the main menu is on screen."""
+    state = ctx.state
+    bottle_id = _bottle(ctx, game_id)
+    result = changes.keep_pending(ctx, bottle_id, evidence=KEEP_VERDICT)
+    kept = result.get("kept")
+    if kept:
+        record = bottle.load(state, bottle_id)
+        doc = recipes.update(state, game_id, lambda found: _record_kept(found, record, kept, KEEP_VERDICT))
+    else:
+        doc = recipes.try_load(state.root, game_id)
+    unchanged = "; the main-menu verdict and the status are unchanged" if kept else ""
+    return {
+        "game": game_id,
+        "kept": kept,
+        "main_menu": ((doc or {}).get("verification") or {}).get("main_menu"),
+        "status": (doc or {}).get("status"),
+        "message": result["message"] + unchanged,
+    }
+
+
 def confirm(ctx: Any, args: Any) -> dict[str, Any]:
-    """`game confirm ID --main-menu yes|no`: yes keeps the pending change and records that the main menu was
-    reached; no keeps it as better, but not there yet."""
+    """`game confirm ID --main-menu yes|no | --keep`: yes keeps the pending change and records that the main
+    menu was reached; no keeps it as better, but not there yet; --keep keeps it and records no menu verdict
+    (a tuning change, or a problem that is not about the menu)."""
+    if args.keep:
+        return _keep(ctx, args.id)
     state, game_id = ctx.state, args.id
     bottle_id = _bottle(ctx, game_id)
     reached = args.main_menu == "yes"
@@ -156,14 +200,7 @@ def confirm(ctx: Any, args: Any) -> dict[str, Any]:
     checked_on = _checked_on(ctx, record)
 
     def change(doc: dict[str, Any]) -> None:
-        recipes.sync_from_bottle(doc, record)
-        if kept:
-            if kept.get("kind") == "deps" and kept.get("key") not in doc["bottle"]["deps"]:
-                doc["bottle"]["deps"].append(kept["key"])
-            if kept.get("kind") == "engine":
-                has_gptk = layout.split_engine_id(record["engine"])[1] is not None
-                doc["engine"]["requires"] = ["d3dmetal"] if has_gptk else []
-            doc["history"].append(recipes.history_item(_change_text(kept), "kept", verdict))
+        _record_kept(doc, record, kept, verdict)
         verification = doc["verification"]
         if launch.get("window"):
             verification["window_seen"] = bool(launch["window"].get("seen"))
@@ -244,19 +281,25 @@ def restore(ctx: Any, args: Any) -> dict[str, Any]:
     return {"game": args.id, **changes.restore(ctx, _bottle(ctx, args.id), args.snapshot)}
 
 
-def _remove_cache(ctx: Any, game_id: str) -> list[str]:
-    removed = []
+def _remove_cache(ctx: Any, game_id: str) -> tuple[list[str], list[str]]:
+    """(removed, left): only an entry that names one folder in D3DMetal's shared cache folder is deleted; any
+    other recorded path stays on disk and in the manifest, as uninstall leaves it."""
+    removed, left = [], []
     for entry in runlogs.cache_entries(ctx.state, game_id):
-        ctx.host.remove(ctx.state.expand_manifest_path(entry["path"]))
+        path = entry.get("path")
+        if not isinstance(path, str) or uninstall_plan._d3dm_name(path) is None:
+            left.append(str(path))
+            continue
+        ctx.host.remove(ctx.state.expand_manifest_path(path))
         ctx.state.manifest().remove_entry(entry["id"])
-        removed.append(entry["path"])
-    return removed
+        removed.append(path)
+    return removed, left
 
 
 def delete(ctx: Any, args: Any) -> dict[str, Any]:
-    """`game delete ID [--confirm ID]`: the launcher (when unchanged), the game's shader-cache entries, the
-    bottle with its saved games, games/<id>/ and the port record, so `port --resume ID` finds nothing
-    stale. Needs the id typed at a terminal, or --confirm ID."""
+    """`game delete ID [--confirm ID]`: the launcher (when unchanged), the game's shader-cache folders in
+    D3DMetal's cache, the bottle with its saved games, games/<id>/ and the port record, so `port --resume ID`
+    finds nothing stale. Needs the id typed at a terminal, or --confirm ID."""
     state, game_id = ctx.state, args.id
     bottle_id = _bottle(ctx, game_id)
     doc = recipes.try_load(state.root, game_id) or {}
@@ -282,7 +325,7 @@ def delete(ctx: Any, args: Any) -> dict[str, Any]:
         if entry is None or launchers.remove_owned(ctx, entry)
         else [state.expand_manifest_path(entry["path"])]
     )
-    cache = _remove_cache(ctx, game_id)
+    cache, cache_left = _remove_cache(ctx, game_id)
     bottle.delete(ctx, bottle_id, confirmed=True)
     ctx.host.remove(layout.game_dir(state.root, game_id))
     ctx.host.remove(port_state.path(state.root, game_id))
@@ -290,11 +333,14 @@ def delete(ctx: Any, args: Any) -> dict[str, Any]:
     message = f"deleted {game_id} and its bottle" + (
         f"; the changed launcher {left[0]} was left" if left else ""
     )
+    if cache_left:
+        message += f"; left what is not a D3DMetal cache folder: {', '.join(cache_left)}"
     return {
         "game": game_id,
         "deleted": True,
         "bottle": bottle_id,
         "cache_removed": cache,
+        "cache_left": cache_left,
         "kept": left,
         "message": message,
     }
