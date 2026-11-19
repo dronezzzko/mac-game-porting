@@ -236,7 +236,9 @@ class PrivacyTest(unittest.TestCase):
                 self.assertEqual(problems_of(doc), [])
         home_path = "/" + "/".join(("Users", "x", "Games"))
         refused = (home_path, "~/Games", "~", "$HOME/x", "${HOME}/x", "-log /tmp/x.log", "/Volumes/G/x",
-                   "/private/tmp/x", "/x/y", "/", "//server/share", "/nologo/")  # fmt: skip
+                   "/private/tmp/x", "/x/y", "/", "//server/share", "/nologo/",
+                   "/" + "\\".join(("Users", "x", "Games")), "/Volumes\\G\\x", "/private\\tmp\\x",
+                   "/LOG=$HOME", "/dir=~", "/x:${HOME}")  # fmt: skip
         for text in refused:
             with self.subTest(text):
                 found = problems_of(self.changed(launch__args=["-x", text]))

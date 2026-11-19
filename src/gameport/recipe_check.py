@@ -25,7 +25,8 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-
 QUERY_URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s?#]*\?")
 UNIX_PATH = re.compile(r"(?:^|[\s\"'=(,;])(?P<word>/[^\s\"']*|~(?=/|$)|\$HOME\b|\$\{HOME\})")
 WINDOWS_SWITCH = re.compile(r"/[A-Za-z0-9?][^\s/\"']*")
-HOME_PARTS = re.compile(r"(?i)/(?:Users|home|private|Volumes|var/folders)/")
+HOME_PARTS = re.compile(r"(?i)/(?:Users|home|private|Volumes|var[/\\]folders)[/\\]")
+HOME_REF = re.compile(r"~|\$HOME\b|\$\{HOME\}")
 DRIVE = re.compile(r"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]")
 ALLOWED_DRIVE = re.compile(r"(?i)c:[\\/](?:games[\\/][^\\/\s\"']+|users[\\/](?P<user>[^\\/\s\"']+))")
 TOKEN_PREFIX = re.compile(
@@ -122,9 +123,11 @@ def _token_like(text: str, rules: dict[str, Any]) -> bool:
 
 def _unix_path(text: str) -> bool:
     """A unix path, ~ or $HOME at the start of a word. A one-part /word is a Windows switch, which a GOG play
-    task's arguments may hold (compat-34)."""
+    task's arguments may hold (compat-34), unless it holds ~ or $HOME; a home folder counts with either
+    slash."""
     words = (found.group("word") for found in UNIX_PATH.finditer(text))
-    return any(not WINDOWS_SWITCH.fullmatch(word) for word in words) or bool(HOME_PARTS.search(text))
+    switches_only = all(WINDOWS_SWITCH.fullmatch(word) and not HOME_REF.search(word) for word in words)
+    return not switches_only or bool(HOME_PARTS.search(text))
 
 
 def _drive_problem(text: str, rules: dict[str, Any]) -> str | None:
