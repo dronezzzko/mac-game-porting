@@ -46,10 +46,10 @@ Where a topic file qualified a status, for example "confirmed (inference)", the 
 | [unity](#unity) | unity-01 to unity-60, unity-x01, unity-x02 | `docs/research/topics/unity.md` | 62 |
 | [spike](#spike) | spike-01 to spike-179 | `docs/research/spike-notes.md` | 179 |
 | [tooling](#tooling) | tool-01 to tool-22 | commands run on the target Mac by the build agents and the main session | 22 |
-| [build](#build) | build-01 to build-96 | the wave A build agents' and reviewers' facts_needed and the check_facts findings, re-checked by the fact curator | 96 |
+| [build](#build) | build-01 to build-97 | the wave A build agents' and reviewers' facts_needed and the check_facts findings, re-checked by the fact curator; build-97 by the main session | 97 |
 | [judge](#judge) | judge-01 to judge-18; draft lookups rel-, min-, exp- | `docs/research/DESIGN.md` Appendix A and B; `docs/research/design-drafts/` | 18 + 44 |
 | [Unconfirmed items](#unconfirmed-items) | every unverified row | this file | 16 listed |
-| Total | | | 861 |
+| Total | | | 862 |
 
 ## claudecode
 
@@ -1022,6 +1022,7 @@ claudecode-57 and exp-09 cover the skills' two other open questions: whether a g
 | build-94 | A foreground Bash command that reaches its timeout keeps running: "Claude Code moves it to the background instead of stopping it, unless the command starts with `sleep`". `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` or bare mode make it stop instead. | https://code.claude.com/docs/en/tools-reference.md | 2026-11-19 | fetched (fact curator, curl) | confirmed |
 | build-95 | In /bin/sh, `'Assassin'\''s Creed.exe'` is one argument that keeps the apostrophe, `~/'Library/Application Support/x.json'` expands `~` to $HOME (also when HOME holds a space), and `'~/inside'` stays literal. These are the quoting rules the skills use for paths. | `/bin/sh -c "printf …"` | 2026-11-19 | command on target Mac (wave A skills reviewer; re-run by the fact curator) | confirmed |
 | build-96 | Whether a skill's unquoted `allowed-tools` rule such as `Bash(${CLAUDE_SKILL_DIR}/../../../bin/gameport inspect *)` matches the command the skill body runs with the CLI path double-quoted (`"${CLAUDE_SKILL_DIR}/../../../bin/gameport" inspect …`). The docs' example writes the path unquoted in both places (claudecode-18). | https://code.claude.com/docs/en/skills.md ; https://code.claude.com/docs/en/permissions.md | 2026-11-19 | not verified: neither page says how quotes in a command are matched against a rule; needs a live skill trial (Tier B), as the wave A skills builder and reviewer noted | unverified |
+| build-97 | Claude Code evaluates permission rules "in order: deny, then ask, then allow. The first match in that order determines the outcome"; "a matching ask rule prompts even when a more specific allow rule also matches the same call"; an ask rule "still prompts you ... even in auto mode". So an ask rule such as `Bash(*--confirm*)` forces a prompt even where a skill's allowed-tools pre-approves `port *`. | https://code.claude.com/docs/en/permissions.md (lines 56, 58, 223 of the fetched file) | 2026-11-19 | fetched with curl by the main session | confirmed |
 
 ## judge
 

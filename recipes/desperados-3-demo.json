@@ -1,0 +1,56 @@
+{
+  "schema": "gameport.recipe/1",
+  "id": "desperados-3-demo",
+  "title": "Desperados III Demo",
+  "source": {
+    "kind": "folder",
+    "store": "gog",
+    "store_ids": {"gog": "1793058586"},
+    "engine": {"name": "Unity", "version": "2018.4.15f1"},
+    "fingerprint": {
+      "main_exe": "Desperados III.exe",
+      "main_exe_size": null,
+      "main_exe_sha256": null,
+      "file_count": 4810
+    }
+  },
+  "install": {"mode": "copy", "installer": null},
+  "engine": {
+    "use": "default",
+    "min_runtime": "winecx-gptk-4.8.3",
+    "min_gptk": "4.0b3",
+    "requires": ["d3dmetal"],
+    "tested_with": null
+  },
+  "bottle": {"windows_version": "inherit", "sync": "none", "isolation": "strict", "deps": []},
+  "launch": {
+    "exe": "Desperados III.exe",
+    "workdir": ".",
+    "args": ["-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720"],
+    "log_args": ["-logFile", "{logdir_win}\\Player.log"]
+  },
+  "settings": {},
+  "dll_overrides": {},
+  "fixes": [
+    {
+      "id": "boot-videos-aside",
+      "op": "move-aside",
+      "from_glob": "Desperados III_Data/StreamingAssets/bootup/*.mp4",
+      "applied": false,
+      "files": [],
+      "reason": "the two intro videos; the developer's workaround when they cannot be decoded is to remove them (renaming does not help)",
+      "offer_on": ["video-decode-missing", "mf-media-source-unimplemented", "black-screen"],
+      "source": "unity-03, unity-05, unity-06, unity-49"
+    }
+  ],
+  "verdict": {"tier": "info", "markers": ["store:gog-info", "store:steam-api"]},
+  "verification": {
+    "d3dmetal_proven": true,
+    "window_seen": true,
+    "main_menu": "unconfirmed",
+    "checked_on": {"macos": "27.3", "runtime": "winecx-gptk-4.8.3", "gptk": "4.0b3"}
+  },
+  "status": "unconfirmed",
+  "provisional": null,
+  "history": []
+}

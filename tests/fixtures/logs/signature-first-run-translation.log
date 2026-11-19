@@ -1,0 +1,42 @@
+# gameport diagnose fixture for the signature first-run-translation.
+# The first launch on a new engine: the GStreamer registry did not exist yet and the window came at t+121 s (spike-131).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": true,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": true,
+  "first_s": 121.0,
+  "title": "Demo Game",
+  "class": "UnityWndClass",
+  "image": "C:\\Games\\Demo Game\\Demo Game.exe",
+  "own": true
+ },
+ "proof": {
+  "pids": [
+   70001
+  ],
+  "d3dmetal_images": [
+   "/root/engines/e/wine/lib/external/D3DMetal.framework/Versions/A/D3DMetal"
+  ],
+  "adapter": "AMD Compatibility Mode",
+  "vendor_id": "0x1002",
+  "signals": 2,
+  "proven": true
+ },
+ "exit": null
+}
+== wine.log ==
+

@@ -1,0 +1,31 @@
+# gameport diagnose fixture for the signature delayload-disabled.
+# A delay-loaded DLL turned off: 0xC06D007E at startup (unity-53).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {
+  "dll_overrides.d3d12": ""
+ },
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 1,
+  "after_s": 1.2
+ }
+}
+== wine.log ==
+wine: Unhandled exception 0xc06d007e in thread 24 at address 00006FFFFF4C3A10 (thread 0024), starting debugger...

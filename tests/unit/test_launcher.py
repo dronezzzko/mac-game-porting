@@ -1,0 +1,232 @@
+"""The Finder launcher (DESIGN 10.2): the bundle and its Info.plist, the byte-for-byte launcher binary, ad-hoc
+signing and verification (87 on failure), the best-effort icon, never overwriting a foreign bundle (94),
+removal only when the plist and tree hash still match, verify, rebuild and --dir."""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import stat
+import unittest
+from unittest import mock
+
+from tests.support import pebuilder as b
+from tests.unit.gamekit import EXE, GAME, GameWorld
+
+from gameport import launcher, layout, peers, recipe
+from gameport.errors import GameportError
+
+CODESIGN = "/usr/bin/codesign"
+SIGN = [CODESIGN, "--force", "-s", "-"]
+VERIFY = [CODESIGN, "--verify", "--strict"]
+BINARY = b"\xcf\xfa\xed\xfe launcher binary built from launcher/launcher.c"
+PNG = b"\x89PNG\r\n\x1a\n icon image"
+
+
+def failure(func, *args, **kwargs) -> GameportError:
+    try:
+        func(*args, **kwargs)
+    except GameportError as err:
+        return err
+    raise AssertionError("no GameportError")
+
+
+class LauncherTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.w = GameWorld(self)
+        self.w.system()
+        self.w.host.provider = self.w.state.extra_allowed
+        self.binary = os.path.join(self.w.r.base, "launcher")
+        with open(self.binary, "wb") as handle:
+            handle.write(BINARY)
+        patcher = mock.patch.object(peers, "launcher_binary", return_value=self.binary)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app = os.path.join(self.w.r.launcher_dir, "Demo Game.app")
+        self.w.state.write_tool_pointer()
+
+    def sign_ok(self) -> None:
+        self.w.host.add(SIGN, stderr=f"{self.app}: replacing existing signature\n").add(VERIFY)
+
+    def codesign_calls(self) -> list[list[str]]:
+        return [c["argv"] for c in self.w.host.calls if c["argv"][0] == CODESIGN]
+
+    def test_bundle_plist_and_manifest(self) -> None:
+        self.sign_ok()
+        path = launcher.create(self.w.ctx, GAME)
+        self.assertEqual(path, self.app)
+        exe = os.path.join(self.app, "Contents", "MacOS", "launcher")
+        with open(exe, "rb") as handle:
+            self.assertEqual(handle.read(), BINARY, "a byte-for-byte copy")
+        self.assertTrue(os.stat(exe).st_mode & stat.S_IXUSR)
+        with open(os.path.join(self.app, "Contents", "Info.plist"), "rb") as handle:
+            info = plistlib.load(handle)
+        expected = {
+            "CFBundleIdentifier": "local.gameport.demo",
+            "CFBundleName": "Demo Game",
+            "CFBundleExecutable": "launcher",
+            "CFBundlePackageType": "APPL",
+            "LSApplicationCategoryType": "public.app-category.games",
+            "LSSupportsGameMode": True,
+            "LSMinimumSystemVersion": "15.0",
+            "LSUIElement": True,
+            "GameportTool": layout.tool_pointer(self.w.root),
+            "GameportGameId": GAME,
+            "GameportRoot": self.w.root,
+        }
+        self.assertEqual({k: info.get(k) for k in expected}, expected)
+        for key in (
+            "NSMicrophoneUsageDescription",
+            "NSCameraUsageDescription",
+            "NSLocalNetworkUsageDescription",
+        ):
+            self.assertIn("Demo Game", info[key])
+        self.assertNotIn("CFBundleIconFile", info, "no icon in the exe: the generic icon")
+        entry = self.w.state.manifest(reload=True).find("launcher:demo")
+        self.assertEqual((entry["kind"], entry["owned"]), ("app-bundle", True))
+        self.assertEqual(entry["path"], "~/Applications/Gameport/Demo Game.app")
+        self.assertEqual(entry["tree_sha256"], launcher.tree_sha256(self.app))
+        self.assertEqual(recipe.local(self.w.root, GAME)["launcher"], entry["path"])
+
+    def test_signing_calls_in_order(self) -> None:
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        self.assertEqual(self.codesign_calls(), [SIGN + [self.app], VERIFY + [self.app]])
+        self.assertEqual(launcher.create(self.w.ctx, GAME), self.app)
+        self.assertEqual(len(self.codesign_calls()), 2, "an intact launcher is kept, never rebuilt")
+
+    def test_signing_failure_is_87_and_leaves_nothing(self) -> None:
+        self.w.host.add(
+            SIGN, rc=1, stderr=f"{self.app}: bundle format unrecognized, invalid, or unsuitable\n"
+        )
+        err = failure(launcher.create, self.w.ctx, GAME)
+        self.assertEqual((err.name, err.code), ("LAUNCHER_FAILED", 87))
+        self.assertFalse(os.path.exists(self.app))
+        self.assertIsNone(self.w.state.manifest(reload=True).find("launcher:demo"))
+
+    def test_verify_failure_is_87(self) -> None:
+        self.w.host.add(SIGN).add(
+            VERIFY, rc=1, stderr=f"{self.app}: a sealed resource is missing or invalid\n"
+        )
+        self.assertEqual(failure(launcher.create, self.w.ctx, GAME).code, 87)
+        self.assertFalse(os.path.exists(self.app))
+
+    def test_unreadable_binary_is_87(self) -> None:
+        os.unlink(self.binary)
+        self.assertEqual(failure(launcher.create, self.w.ctx, GAME).code, 87)
+
+    def test_no_overwrite_of_a_foreign_bundle(self) -> None:
+        os.makedirs(os.path.join(self.app, "Contents"))
+        mine = os.path.join(self.app, "Contents", "Info.plist")
+        with open(mine, "w", encoding="utf-8") as handle:
+            handle.write("someone else's app")
+        err = failure(launcher.create, self.w.ctx, GAME)
+        self.assertEqual((err.name, err.code), ("CONFLICT", 94))
+        with open(mine, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "someone else's app")
+        self.assertEqual(self.codesign_calls(), [])
+        code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "create")
+        self.assertEqual((code, env["name"]), (94, "CONFLICT"))
+
+    def test_removal_only_when_owned(self) -> None:
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        entry = self.w.state.manifest(reload=True).find("launcher:demo")
+        extra = os.path.join(self.app, "Contents", "Resources", "added-by-user.txt")
+        os.makedirs(os.path.dirname(extra))
+        with open(extra, "w", encoding="utf-8") as handle:
+            handle.write("mine")
+        self.assertFalse(launcher.remove_owned(self.w.ctx, entry))
+        self.assertTrue(os.path.isfile(extra))
+        self.assertEqual(failure(launcher.remove, self.w.ctx, GAME).code, 94)
+        os.unlink(extra)
+        os.rmdir(os.path.dirname(extra))
+        self.assertTrue(launcher.remove_owned(self.w.ctx, entry))
+        self.assertFalse(os.path.exists(self.app))
+        self.assertIsNone(self.w.state.manifest(reload=True).find("launcher:demo"))
+        self.assertIsNone(recipe.local(self.w.root, GAME)["launcher"])
+
+    def test_a_bundle_with_another_game_id_is_not_owned(self) -> None:
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        entry = dict(self.w.state.manifest(reload=True).find("launcher:demo"), game="other")
+        self.assertFalse(launcher.remove_owned(self.w.ctx, entry))
+        self.assertTrue(os.path.isdir(self.app))
+
+    def test_verify_checks(self) -> None:
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        found = {c.name: c.status for c in launcher.verify(self.w.ctx, GAME)}
+        self.assertEqual(set(found.values()), {"ok"}, found)
+        self.w.host.xattrs[self.app] = {"com.apple.quarantine": "0083;6afddf3c;;"}
+        quarantine = [c for c in launcher.verify(self.w.ctx, GAME) if c.name == "quarantine"][0]
+        self.assertEqual((quarantine.status, quarantine.error), ("fail", "QUARANTINE_BLOCKED"))
+        os.unlink(layout.tool_pointer(self.w.root))
+        tool = [c for c in launcher.verify(self.w.ctx, GAME) if c.name == "tool"][0]
+        self.assertEqual(tool.error, "NOT_FOUND")
+        code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "verify")
+        self.assertEqual(code, 93)
+
+    def test_icon_from_the_exe(self) -> None:
+        exe = os.path.join(self.w.game_dir, EXE)
+        b.write_pe(exe, resources=b.icon_resources([PNG]))
+        original = self.w.host._spawn
+
+        def tools(argv, env, cwd, timeout, stdin, stream):
+            if argv[0] in ("/usr/bin/sips", "/usr/bin/iconutil"):
+                out = argv[argv.index("--out") + 1] if "--out" in argv else argv[argv.index("-o") + 1]
+                with open(out, "wb") as handle:
+                    handle.write(b"icns data" if out.endswith(".icns") else PNG)
+                self.w.host.calls.append({"argv": list(argv)})
+                return 0, b"", b"", False
+            return original(argv, env, cwd, timeout, stdin, stream)
+
+        self.w.host._spawn = tools
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        with open(os.path.join(self.app, "Contents", "Resources", "AppIcon.icns"), "rb") as handle:
+            self.assertEqual(handle.read(), b"icns data")
+        with open(os.path.join(self.app, "Contents", "Info.plist"), "rb") as handle:
+            self.assertEqual(plistlib.load(handle)["CFBundleIconFile"], "AppIcon")
+        sizes = [c["argv"][2] for c in self.w.host.calls if c["argv"][:2] == ["/usr/bin/sips", "-z"]]
+        self.assertEqual(sorted(set(sizes), key=int), ["16", "32", "64", "128", "256", "512", "1024"])
+        self.assertFalse(os.path.exists(os.path.join(layout.tmp_dir(self.w.root), "launcher-icon-demo")))
+
+    def test_icon_failure_uses_the_generic_icon(self) -> None:
+        b.write_pe(os.path.join(self.w.game_dir, EXE), resources=b.icon_resources([PNG]))
+        self.w.host.add(["/usr/bin/sips"], rc=13, stderr="Error: Cannot extract image from file.\n")
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        self.assertFalse(os.path.exists(os.path.join(self.app, "Contents", "Resources")))
+
+    def test_dir_option(self) -> None:
+        folder = os.path.join(self.w.r.outside, "My Games")
+        os.makedirs(folder)
+        app = os.path.join(folder, "Demo Game.app")
+        self.w.host.add(SIGN).add(VERIFY)
+        code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "create", "--dir", folder)
+        self.assertEqual(code, 0, env)
+        self.assertTrue(os.path.isfile(os.path.join(app, "Contents", "MacOS", "launcher")))
+        self.assertTrue(env["data"]["launcher"].endswith("Demo Game.app"))
+        code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "create", "--dir", self.w.source)
+        self.assertEqual((code, env["name"]), (33, "PATH_FORBIDDEN"))
+        code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "create")
+        self.assertEqual((code, env["name"]), (94, "CONFLICT"), "the game already has a launcher elsewhere")
+
+    def test_never_into_the_source_folder(self) -> None:
+        err = failure(launcher.create, self.w.ctx, GAME, directory=self.w.source)
+        self.assertEqual((err.name, err.code), ("PATH_FORBIDDEN", 33))
+        self.assertEqual(os.listdir(self.w.source), sorted(os.listdir(self.w.source)))
+        self.assertFalse(os.path.exists(os.path.join(self.w.source, "Demo Game.app")))
+
+    def test_rebuild_warns_about_permissions(self) -> None:
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        result = launcher.rebuild(self.w.ctx, GAME)
+        self.assertIn("permissions", result["warning"])
+        self.assertTrue(os.path.isdir(self.app))
+        self.assertEqual(len(self.codesign_calls()), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

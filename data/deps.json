@@ -1,0 +1,69 @@
+{
+  "schema": "gameport.deps/1",
+  "about": "The Windows dependencies `gameport game deps <id> add VERB` may install (DESIGN 7.6, DECISIONS D-16): winetricks verbs from homebrew/core, with the game's own Visual C++ installer used first when it ships one. Every install takes a snapshot of the prefix first and is undone by restoring it. Nothing outside this list is installed.",
+  "winetricks": {
+    "program": "/opt/homebrew/bin/winetricks",
+    "args": ["-q"],
+    "formula": "winetricks",
+    "facts": ["plat-09", "plat-12", "rel-07"]
+  },
+  "verbs": [
+    {
+      "verb": "corefonts",
+      "label": "Microsoft core fonts (Arial, Courier New, Times New Roman)",
+      "when": "by default in store bottles; otherwise when text is missing or drawn in the wrong font",
+      "facts": ["stores-41", "stores-42", "stores-43"]
+    },
+    {
+      "verb": "vcrun2022",
+      "label": "Visual C++ 2015-2022 runtime",
+      "when": "a missing VCRUNTIME140.dll or MSVCP140.dll",
+      "bundled": {
+        "redist": "vcredist",
+        "arch_names": {"x86_64": "x64", "i386": "x86"},
+        "args": ["/install", "/quiet", "/norestart"],
+        "facts": ["compat-38", "min-13"]
+      },
+      "facts": ["compat-37", "compat-38", "stores-43"]
+    },
+    {
+      "verb": "d3dcompiler_47",
+      "label": "Direct3D shader compiler (d3dcompiler_47.dll)",
+      "when": "a missing d3dcompiler_47.dll",
+      "facts": ["stores-43"]
+    },
+    {
+      "verb": "cjkfonts",
+      "label": "Chinese, Japanese and Korean fonts",
+      "when": "on request, for games whose text uses those scripts",
+      "facts": ["stores-43"]
+    }
+  ],
+  "never": [
+    {
+      "name": "directx9",
+      "why": "Microsoft's DirectX runtime installs under Wine but does not run, and Wine ships the d3dx9 DLLs itself",
+      "facts": ["compat-37"]
+    },
+    {
+      "name": "dxsetup",
+      "why": "a game's DirectX setup is never run under Wine",
+      "facts": ["compat-37", "compat-60"]
+    },
+    {
+      "name": "mf",
+      "why": "it copies Windows 7 Media Foundation files into the bottle; the runtime plays game videos through GStreamer",
+      "facts": ["unity-33"]
+    },
+    {
+      "name": "mf-install",
+      "why": "it adds Microsoft's own Media Foundation DLLs, which gameport never installs",
+      "facts": ["unity-34"]
+    },
+    {
+      "name": "mfplat",
+      "why": "native Media Foundation DLLs are never installed; the runtime's own Media Foundation decodes the videos",
+      "facts": ["unity-34"]
+    }
+  ]
+}

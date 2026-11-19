@@ -27,7 +27,7 @@ This file records gameport's decisions as of 2026-11-18: what was chosen, what e
 | D-15 | Measured defaults: sync none, AVX unset, libd3dshared variable unset | D15 | Pending A4, B8, B10 |
 | D-16 | Windows dependencies: a winetricks allowlist | D16 | Pending A12 |
 | D-17 | Installers run their own window by default | D17 | Decided |
-| D-18 | Deny rules only for sudo, xattr -d, xattr -c and spctl | §13.3, O4 | Decided |
+| D-18 | Deny rules for sudo, xattr -d, xattr -c and spctl; ask rules for licence flags and destructive confirmations | §13.3, O4, build-97 | Decided |
 | D-19 | CLI plus Claude Code skills, no GUI app | user default | Decided |
 | D-20 | Free runtime by default; CrossOver optional | user default | Free default decided; CrossOver pending the user |
 | D-21 | Porting starts from a given path; the disk is never searched | user default | Decided; A11 pending |
@@ -173,8 +173,9 @@ This file records gameport's decisions as of 2026-11-18: what was chosen, what e
 - **Evidence:** rel-01 and rel-03 (re-checked by the judge), min-12 and exp-08 (draft lookups, DESIGN.md Appendix B), stores-06, stores-07, DESIGN.md §7.5.
 - **Status:** Decided. O2 covers `--accept-installer-eula` too; because the tool has no copy of an installer's licence text before the installer runs (inference, unconfirmed), the window run stays the default. Wine's `msiexec` switches are untested under Wine (DESIGN.md Appendix B).
 
-### D-18 Claude Code deny rules
-- **Final (O4):** `.claude/settings.json` holds deny rules only for `Bash(sudo *)`, `Bash(*xattr -d*)`, `Bash(*xattr -c*)` and `Bash(*spctl *)`.
+### D-18 Claude Code permission rules
+- **Final (O4, amended after the wave B review):** `.claude/settings.json` holds deny rules only for `Bash(sudo *)`, `Bash(*xattr -d*)`, `Bash(*xattr -c*)` and `Bash(*spctl *)`, plus ask rules for every command that carries a licence flag or a destructive confirmation: `Bash(*--accept-gptk-license*)`, `Bash(*--agree-rosetta-license*)`, `Bash(*--accept-installer-eula*)`, `Bash(*--confirm*)`, `Bash(*--delete-games*)`, `Bash(*--remove-brew-formulae*)` and `Bash(*game launcher * remove*)`.
+- **Why the ask rules were added:** the wave B docs reviewer found that the skills' wildcard `allowed-tools` entries (for example `port *`) also pre-approve those flags, so a licence flag could run with no permission prompt at all. Claude Code evaluates deny, then ask, then allow, and an ask rule prompts even over a matching allow rule and even in auto mode (build-97). The ask rules add the human's approval of the exact command on top of the skills' AskUserQuestion consent (O2), without blocking anything the user wants.
 - **Judge (DESIGN.md §13.3):** the same four, plus the uninstall, `game delete`, `gptk remove`, `runtime remove` and `store steam remove` commands, the three licence flags and `--confirm`. **Why changed:** the CLI's confirmations are the guard, licence flags follow O2 (D-10), and those rules would block the user-requested Tier B uninstall test.
 - **Alternatives:** allow rules for the CLI, which wait for workspace trust (claudecode-07); no settings file.
 - **Reason:** the kept rules stop Claude from running as root, clearing quarantine by hand or touching Gatekeeper's state (plat-28), none of which the tool needs from Claude. Deny rules apply without trust but only when Claude starts at the repo root, and they match command text only (claudecode-07, claudecode-20, claudecode-42).

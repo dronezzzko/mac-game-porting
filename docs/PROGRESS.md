@@ -1,6 +1,7 @@
 # Progress snapshot (resume point)
 
-Updated 2026-11-19. Stage: 2 (build, wave A running). Branch: gameport-v1 (commits 477d139 scaffold, 1d195c6 layout).
+Updated 2026-11-19. Stage: 2 (build, wave B running). Branch: gameport-v1 (477d139 scaffold, 1d195c6 layout,
+f1fd9a4 wave A + integration fixes).
 
 ## Goal
 `gameport` repo: one-command Mac setup + Claude Code skills that take a Windows game the user owns (given
@@ -50,11 +51,14 @@ by path) to a Finder launcher on Wine + Apple D3DMetal (GPTK 4). Requirements + 
   "GOG Galaxy Notifications Renderer.exe" (2026-11-16, not mine). Detach .spike/mnt/gptk-probe.
 
 ## Running
-- Wave A workflow wf_cf9414e9-2bf (task w4yw53x2y): A1 runtime/gptk/engine, A2 inspection, A3 wineenv/bottle/
-  settings, A4 setup (stage 0) + system/brew, A5 skills; each builder chained to an independent reviewer.
-  Resume: Workflow({scriptPath of gameport-stage2-waveA, resumeFromRunId: "wf_cf9414e9-2bf"}).
+- Wave B workflow wf_6394ad70-2d1 (task wsehp8yar): B1 port/installer/deps, B2 game lifecycle (game_cmd, launch,
+  launcher, recipe, diagnose, fixes), B3 selftest/helpers/proof/store_steam + tools/verify-hw.sh, B4 setup_cmd/
+  doctor/uninstall/crossover detection, B5 README/CLAUDE.md/THIRD_PARTY.md/docs/ACCEPTANCE.md; each + a reviewer.
+- FACTS curator agent (background): adds build-NN rows for wave A values to docs/research/FACTS.md only.
+- Wave A green at commit: lint, unit 655, stage0 174/174, skills, testprogs. docs/scans wait for wave B.
 
 ## Next step
-Wave A results -> integrate (full verify, FACTS rows for facts_needed, cli flags requested) -> commit -> wave B
-(port/installer/deps, game lifecycle, selftest/helpers/store, setup_cmd/doctor/uninstall, docs) -> integrate ->
-Tier A green -> commit -> Tier B on hardware (main session) -> stage 3 independent checks -> final report.
+Curator done -> commit FACTS.md. Wave B done -> integrate (cli flags requested, FACTS rows for wave B values,
+README anchor test, full make verify) -> commit -> Tier B on hardware (main session: real setup, rerun no-op,
+doctor, selftests + launcher, example game by path and by prompt, Steam, uninstall/reinstall) -> stage 3
+independent checks (cold start, skill trials, reviewers) -> final report. CrossOver run path: integration item.

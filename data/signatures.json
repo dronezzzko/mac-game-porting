@@ -1,0 +1,386 @@
+{
+  "schema": "gameport.signatures/1",
+  "about": "Known-failure signatures (DESIGN.md 11.2), in priority order: `game diagnose` matches a launch's run folder (bottles/<id>/logs/<UTC>/) against them and proposes the first untried change of the first matching signature, at most one per run (11.3). A condition reads a run file ({\"log\": names, \"regex\" or \"absent\"}) or a fact derived from launch.json ({\"fact\": name, \"is\" | \"in\" | \"above\" | \"below\" | \"has\" | \"has_prefix\"}); {\"all\": [...]}, {\"any\": [...]} and {\"not\": ...} group them. A ladder step is a setting (set or unset; the engine without GPTK is the route to DXVK, since backend=dxvk needs it), a reversible file fix offered for this signature (fix), a dependency (deps), a gameport check (command), or a plain wait, user step, store route or stop. Nothing here ever proposes an anti-cheat or DRM bypass, Microsoft's media DLLs or a Steam downgrade (DESIGN.md 11.3). `basis` says whether a match string was measured on the target Mac, is documented by its source, or is an inference from them.",
+  "early_exit_seconds": 30,
+  "no_window_seconds": 60,
+  "unity_windowed_args": "-screen-fullscreen 0 -screen-width 1280 -screen-height 720",
+  "adapters": [
+    {
+      "engine": "Unity",
+      "log": "game.log",
+      "log_args": ["-logFile", "{logdir_win}\\Player.log"],
+      "regex": "Renderer:\\s*(?P<adapter>[^\\r\\n]+?)\\s*\\(ID=(?P<device_id>0x[0-9A-Fa-f]+)\\)",
+      "facts": ["spike-118", "spike-120", "spike-161", "perf-29", "unity-40"]
+    }
+  ],
+  "signatures": [
+    {
+      "id": "rosetta-missing",
+      "summary": "Rosetta 2 is missing, for example after a macOS upgrade",
+      "match": {"any": [{"log": ["wine.log", "stdout.log"], "regex": "Bad CPU type in executable"}]},
+      "ladder": [
+        {"kind": "user", "code": "NEEDS_ROSETTA_LICENSE", "command": "./setup",
+         "text": "Rosetta 2 is missing: a macOS upgrade can remove it. Run ./setup in Terminal to install it again, then launch the game."}
+      ],
+      "facts": ["plat-16", "plat-18"],
+      "basis": "documented"
+    },
+    {
+      "id": "gatekeeper-block",
+      "summary": "Wine was stopped as it started, and engine files carry quarantine",
+      "match": {"all": [{"fact": "killed", "is": true}, {"fact": "early_exit", "is": true}, {"fact": "engine_quarantine", "is": true}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport runtime verify {runtime} --repair",
+         "text": "Re-check the runtime's files; quarantine is cleared only from files whose hashes match."}
+      ],
+      "facts": ["plat-25", "plat-26", "rt-49"],
+      "basis": "inference"
+    },
+    {
+      "id": "msync-mismatch",
+      "summary": "Wine processes of one bottle used different sync settings (a gameport bug)",
+      "match": {"any": [
+        {"log": ["wine.log"], "regex": "Server is running with WINEMSYNC but this process is not"},
+        {"log": ["wine.log"], "regex": "Failed bootstrap_look_up"}
+      ]},
+      "ladder": [
+        {"kind": "command", "command": "gameport game stop {id} --force",
+         "text": "Stop every Wine process of the bottle, then launch again; please report this with the log."}
+      ],
+      "facts": ["perf-19"],
+      "basis": "documented"
+    },
+    {
+      "id": "dll-init-failed",
+      "summary": "Apple's DLLs failed to start (status c0000142): the runtime lacks what they need",
+      "match": {"all": [{"fact": "gptk", "is": true}, {"log": ["wine.log"], "regex": "(?i)c0000142"}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport runtime list",
+         "text": "Use a pinned, GPTK-capable runtime (the gameport-update skill switches one game at a time)."}
+      ],
+      "facts": ["rt-03", "rt-38"],
+      "basis": "documented"
+    },
+    {
+      "id": "unwind-unsupported",
+      "summary": "A Wine build without CrossOver's unwinding support",
+      "match": {"any": [{"log": ["wine.log"], "regex": "calling personality routine in system library not supported yet"}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport runtime list",
+         "text": "Use a pinned, GPTK-capable runtime (the gameport-update skill switches one game at a time)."}
+      ],
+      "facts": ["rt-45"],
+      "basis": "documented"
+    },
+    {
+      "id": "gptk-dlopen",
+      "summary": "libd3dshared could not load D3DMetal: the engine's bridges are copies, not links",
+      "match": {"any": [{"log": ["wine.log"], "regex": "Failed to dlopen D3DMetal"}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport gptk verify {gptk} --repair",
+         "text": "Re-check the GPTK copy and assemble the engine again."}
+      ],
+      "facts": ["rt-21"],
+      "basis": "documented"
+    },
+    {
+      "id": "anti-cheat-exit",
+      "summary": "The game has an anti-cheat and closed right after it started",
+      "match": {"all": [{"fact": "early_exit", "is": true}, {"fact": "markers", "has_prefix": "anticheat:"}]},
+      "ladder": [
+        {"kind": "stop",
+         "text": "The game's anti-cheat refuses to run under Wine. gameport offers no way around it."}
+      ],
+      "facts": ["compat-11", "compat-21", "compat-23"],
+      "basis": "inference"
+    },
+    {
+      "id": "steam-required",
+      "summary": "The game wants the Steam client running",
+      "match": {"all": [
+        {"fact": "early_exit", "is": true},
+        {"any": [
+          {"log": ["game.log", "wine.log"], "regex": "(?i)SteamAPI_?Init[^\\r\\n]*fail"},
+          {"all": [{"fact": "markers", "has": "store:steam-api"}, {"not": {"fact": "markers", "has": "store:gog-info"}}]}
+        ]}
+      ]},
+      "ladder": [
+        {"kind": "store", "command": "gameport store steam status",
+         "text": "This copy wants the Steam client running. gameport's Steam route is best effort and cannot start this copy through Steam yet."}
+      ],
+      "facts": ["compat-33", "unity-31"],
+      "basis": "inference"
+    },
+    {
+      "id": "missing-dll",
+      "summary": "A Windows runtime library the game needs is missing",
+      "match": {"any": [{"log": ["wine.log"], "regex": "Library (?P<dll>[^ \\r\\n]+) \\(which is needed by [^\\r\\n]*?\\) not found"}]},
+      "verbs": {
+        "(?i)^(vcruntime140|vcruntime140_1|msvcp140)(\\.dll)?$": "vcrun2022",
+        "(?i)^d3dcompiler_47(\\.dll)?$": "d3dcompiler_47"
+      },
+      "ladder": [
+        {"kind": "deps", "verb": "{verb}",
+         "text": "Install the missing library with an allowlisted winetricks verb; the bottle is snapshotted first, so undo restores it."}
+      ],
+      "facts": ["judge-11", "compat-38"],
+      "basis": "documented"
+    },
+    {
+      "id": "clr-no-mono",
+      "summary": "A .NET Framework program, and Wine's own .NET (wine-mono) did not load",
+      "match": {"any": [{"log": ["wine.log"], "regex": "mscoree\\.dll not found, IL-only binary"}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport runtime verify {runtime} --deep",
+         "text": "wine-mono ships inside the runtime: re-check the runtime's files."}
+      ],
+      "facts": ["judge-11", "rel-18"],
+      "basis": "documented"
+    },
+    {
+      "id": "delayload-disabled",
+      "summary": "A DLL the game loads late was turned off (0xc06d007e)",
+      "match": {"any": [{"log": ["wine.log"], "regex": "(?i)c06d007e"}]},
+      "ladder": [
+        {"kind": "unset", "key": "{disabled_override}",
+         "text": "Remove the override that turns that DLL off."},
+        {"kind": "stop", "text": "A DLL the game loads late is missing, and no override turned it off."}
+      ],
+      "facts": ["unity-53"],
+      "basis": "documented"
+    },
+    {
+      "id": "d3dmetal-fatal",
+      "summary": "D3DMetal hit a fatal error",
+      "match": {"any": [{"log": ["wine.log", "d3dmetal-syslog.txt"], "regex": "\\[D3DMetal:FATAL"}]},
+      "ladder": [
+        {"kind": "set", "key": "d3dmetal.metal4", "value": "off",
+         "text": "Use D3DMetal's Metal 3 backend instead of Metal 4 (a diagnostic fallback)."},
+        {"kind": "set", "key": "engine", "value": "{runtime}+none",
+         "text": "Move the game to the engine without GPTK, which renders Direct3D 10 and 11 with DXVK and Direct3D 12 with vkd3d (game undo moves it back)."}
+      ],
+      "facts": ["perf-31", "gptk-36"],
+      "basis": "documented"
+    },
+    {
+      "id": "d3dm-no-drawable",
+      "summary": "D3DMetal got no window surface to draw into",
+      "match": {"any": [{"log": ["wine.log", "d3dmetal-syslog.txt"], "regex": "Failed to get drawable for HWND"}]},
+      "ladder": [
+        {"kind": "set", "key": "launch.args", "value": "{unity_windowed_args}", "when": {"fact": "engine_name", "is": "Unity"},
+         "text": "Start the Unity player in a 1280x720 window."},
+        {"kind": "user", "text": "Switch the game to windowed mode in its own options. D3DM_NO_WINDOW is not supported."}
+      ],
+      "facts": ["gptk-40", "unity-25"],
+      "basis": "documented"
+    },
+    {
+      "id": "wined3d-no-d3d11",
+      "summary": "Direct3D 11 failed on Wine's OpenGL path (macOS OpenGL stops at 4.1)",
+      "match": {"all": [
+        {"fact": "backend", "is": "wined3d"},
+        {"any": [
+          {"log": ["wine.log", "stdout.log"], "regex": "D3D11CreateDevice failed"},
+          {"log": ["wine.log"], "regex": "D3D11CreateDevice[^\\r\\n]*(?:E_FAIL|0x80004005)"}
+        ]}
+      ]},
+      "ladder": [
+        {"kind": "set", "key": "backend", "value": "d3dmetal", "when": {"fact": "gptk", "is": true},
+         "text": "Render with D3DMetal."},
+        {"kind": "set", "key": "backend", "value": "dxvk", "text": "Render with DXVK."}
+      ],
+      "facts": ["spike-48", "stores-17"],
+      "basis": "measured"
+    },
+    {
+      "id": "proxy-dll-native",
+      "summary": "A Direct3D DLL in the game folder took over from D3DMetal",
+      "match": {"all": [
+        {"fact": "backend", "is": "d3dmetal"},
+        {"log": ["wine.log"], "regex": "Loaded L?\"[^\"]*[\\\\/]Games[\\\\/][^\"]*[\\\\/](?P<dll>d3d11|dxgi|d3d12|d3d10core)\\.dll\" at [0-9A-Fa-f]+: native"}
+      ]},
+      "ladder": [
+        {"kind": "set", "key": "dll_overrides.{dll}", "value": "b",
+         "text": "Load Wine's built-in (D3DMetal's) version of that DLL instead of the game folder's copy; the file stays where it is."}
+      ],
+      "facts": ["compat-19", "compat-42", "perf-28"],
+      "basis": "documented"
+    },
+    {
+      "id": "d3dmetal-not-loaded",
+      "summary": "The window is up, but D3DMetal is not loaded in the game",
+      "match": {"all": [
+        {"fact": "backend", "is": "d3dmetal"},
+        {"fact": "gptk", "is": true},
+        {"fact": "window_seen", "is": true},
+        {"fact": "d3dmetal_mapped", "is": false}
+      ]},
+      "ladder": [
+        {"kind": "command", "command": "gameport gptk verify {gptk} --repair",
+         "text": "Re-check the GPTK copy and assemble the engine again."},
+        {"kind": "set", "key": "engine", "value": "{runtime}+none",
+         "text": "Move the game to the engine without GPTK, which renders with DXVK or vkd3d instead (game undo moves it back)."}
+      ],
+      "facts": ["spike-113", "spike-121", "perf-30"],
+      "basis": "measured"
+    },
+    {
+      "id": "mic-denied",
+      "summary": "macOS denied the microphone",
+      "match": {"any": [{"log": ["wine.log"], "regex": "Microphone/audio capture permission was denied\\."}]},
+      "ladder": [
+        {"kind": "user",
+         "text": "Allow the microphone for the app that started the game in System Settings > Privacy & Security > Microphone, then launch again."}
+      ],
+      "facts": ["plat-46"],
+      "basis": "documented"
+    },
+    {
+      "id": "metal-validation-assert",
+      "summary": "Metal validation is on and the game stopped early",
+      "match": {"all": [{"fact": "metal_validation", "in": ["on", "shaders"]}, {"fact": "early_exit", "is": true}]},
+      "ladder": [
+        {"kind": "set", "key": "debug.metal_validation", "value": "off", "text": "Turn Metal validation off again."}
+      ],
+      "facts": ["perf-n03"],
+      "basis": "inference"
+    },
+    {
+      "id": "media-decoder-missing",
+      "summary": "No H.264 or AAC decoder was found or chosen for the game's videos",
+      "match": {"any": [
+        {"log": ["media.txt", "stdout.log"], "regex": "(?m)^(?:h264|aac)_decoders=0\\s*$"},
+        {"all": [
+          {"log": ["gst.log", "wine.log"], "regex": "autoplug_select_cb: Using \"(?:H\\.264 parser|AAC audio stream parser)\""},
+          {"log": ["gst.log", "wine.log"], "absent": "autoplug_select_cb: Using \"[^\"]*[Dd]ecoder[^\"]*\""}
+        ]}
+      ]},
+      "ladder": [
+        {"kind": "command", "command": "gameport runtime verify {runtime} --deep",
+         "text": "Re-check the runtime's media plugins (H.264 and AAC decoders ship inside the runtime)."},
+        {"kind": "stop", "text": "The runtime's media decoders do not load. Microsoft's media DLLs are never installed."}
+      ],
+      "facts": ["spike-37", "spike-123", "spike-124", "spike-133", "unity-39", "unity-41"],
+      "basis": "inference"
+    },
+    {
+      "id": "unity-null-shared-handle",
+      "summary": "Shared-texture video is not supported on this backend",
+      "match": {"any": [{"log": ["game.log", "wine.log"], "regex": "Got null handle from IDXGIResource::GetSharedHandle"}]},
+      "ladder": [
+        {"kind": "set", "key": "backend", "value": "d3dmetal",
+         "when": {"all": [{"fact": "gptk", "is": true}, {"not": {"fact": "backend", "is": "d3dmetal"}}]},
+         "text": "Render with D3DMetal."},
+        {"kind": "stop", "text": "Video in this game needs shared textures, which this backend does not support."}
+      ],
+      "facts": ["unity-16", "unity-18", "unity-19"],
+      "basis": "documented"
+    },
+    {
+      "id": "mf-media-source-unimplemented",
+      "summary": "Media Foundation took Wine's incomplete media-source path",
+      "match": {"any": [{"log": ["wine.log"], "regex": ":mfplat:mfsource_CreatePresentationDescriptor"}]},
+      "ladder": [
+        {"kind": "command", "command": "gameport selftest media --engine {engine}",
+         "text": "Check that the engine's GStreamer path decodes H.264 and AAC."},
+        {"kind": "fix", "text": "Move the engine's boot videos aside inside the bottle's copy (reversible)."}
+      ],
+      "facts": ["unity-02"],
+      "basis": "documented"
+    },
+    {
+      "id": "video-decode-missing",
+      "summary": "The window is up and the media DLLs loaded, but the video pipeline failed",
+      "match": {"all": [
+        {"fact": "window_seen", "is": true},
+        {"any": [
+          {"log": ["vmmap.txt"], "regex": "(?i)mfplat\\.dll"},
+          {"log": ["wine.log"], "regex": "(?i)Loaded L?\"[^\"]*mfplat\\.dll\" at [0-9A-Fa-f]+: (?:builtin|native)"}
+        ]},
+        {"any": [
+          {"log": ["gst.log"], "absent": "autoplug_select_cb: Using"},
+          {"log": ["gst.log", "wine.log"], "regex": "(?m)^\\d+:\\d\\d:\\d\\d\\.\\d+ +\\d+ +0x[0-9a-f]+ ERROR +WINE "}
+        ]}
+      ]},
+      "ladder": [
+        {"kind": "command", "command": "gameport selftest media --engine {engine}",
+         "text": "Check that the engine's GStreamer path decodes H.264 and AAC."},
+        {"kind": "set", "key": "backend", "value": "d3dmetal",
+         "when": {"all": [{"fact": "gptk", "is": true}, {"fact": "backend", "in": ["dxvk", "dxmt"]}]},
+         "text": "Render with D3DMetal, which plays this engine's videos."},
+        {"kind": "fix", "text": "Move the engine's boot videos aside inside the bottle's copy (reversible)."}
+      ],
+      "facts": ["unity-01", "unity-03", "unity-05", "unity-06", "unity-41", "spike-125"],
+      "basis": "inference"
+    },
+    {
+      "id": "first-run-translation",
+      "summary": "A slow first start right after an engine install or a macOS update",
+      "match": {"all": [
+        {"any": [{"fact": "registry_new", "is": true}, {"fact": "macos_build_changed", "is": true}]},
+        {"any": [{"fact": "first_window_s", "above": 60}, {"fact": "no_window", "is": true}]}
+      ]},
+      "ladder": [
+        {"kind": "wait",
+         "text": "Rosetta translates the runtime's media libraries the first time they load, which takes about 2 minutes. Launch once more without changing anything."}
+      ],
+      "facts": ["spike-59", "spike-131", "spike-132", "unity-60", "unity-x02"],
+      "basis": "measured"
+    },
+    {
+      "id": "no-window",
+      "summary": "The game runs but shows no window",
+      "match": {"all": [{"fact": "no_window", "is": true}]},
+      "ladder": [
+        {"kind": "set", "key": "launch.args", "value": "{unity_windowed_args}", "when": {"fact": "engine_name", "is": "Unity"},
+         "text": "Start the Unity player in a 1280x720 window."},
+        {"kind": "set", "key": "display.capture_fullscreen", "value": "on",
+         "text": "Let Wine capture the display while the game is fullscreen."}
+      ],
+      "facts": ["stores-31", "unity-25", "perf-26"],
+      "basis": "documented"
+    },
+    {
+      "id": "steam-webhelper-loop",
+      "summary": "Steam's built-in browser keeps crashing",
+      "match": {"any": [{"log": ["wine.log", "stdout.log"], "regex": "webhelper crashing too often, stopping restart"}]},
+      "ladder": [
+        {"kind": "store", "command": "gameport store steam start",
+         "text": "Start Steam again; it tries the next step of the Steam route's retry ladder."}
+      ],
+      "facts": ["stores-32"],
+      "basis": "documented"
+    },
+    {
+      "id": "steam-tos-assert",
+      "summary": "A known networking bug of the runtime-v4.8.3 build",
+      "match": {"any": [{"log": ["wine.log", "stdout.log"], "regex": "No control data returned even though we asked for TOS\\?"}]},
+      "ladder": [
+        {"kind": "stop",
+         "text": "Steam's networking asserts on this runtime build; a newer runtime build fixes it, and gameport does not pin one yet."}
+      ],
+      "facts": ["stores-23"],
+      "basis": "documented"
+    },
+    {
+      "id": "unity-enlighten-tail",
+      "anti": true,
+      "summary": "The Unity player log ends at its Enlighten line: normal for that player, never a failure on its own",
+      "match": {"any": [{"log": ["game.log"], "regex": "Setting up \\d+ worker threads for Enlighten\\.?\\s*\\Z"}]},
+      "ladder": [],
+      "facts": ["unity-43", "spike-57"],
+      "basis": "measured"
+    }
+  ],
+  "fallback": [
+    {"kind": "command", "command": "gameport game launch {id} --test --diagnose", "when": {"fact": "diagnosed", "is": false},
+     "text": "Launch once with full diagnostics, so the logs can show what went wrong."},
+    {"kind": "fix", "offer": "black-screen",
+     "text": "Only if the game window stays black: move the engine's boot videos aside inside the bottle's copy (reversible)."}
+  ],
+  "routes": [
+    "a later gameport, runtime or GPTK version",
+    "CrossOver, if you already own it (a later gameport phase)",
+    "the community notes on AppleGamingWiki and AreWeAntiCheatYet, as facts only (AWACY statuses describe Linux)"
+  ]
+}

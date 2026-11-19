@@ -1,0 +1,24 @@
+{
+  "schema": "gameport.d3dmetal-identity/1",
+  "about": "The adapter identity D3DMetal reports for each imported GPTK version, for the two-signal proof that D3DMetal rendered (DESIGN.md 11.4). Signal 1: the reported adapter matches the build's row here. Signal 2: vmmap -w of every process whose command line names the program lists the image below while it presents frames. None of the never_set variables may be in the program's environment, since they change the reported identity (perf-33).",
+  "image": "D3DMetal.framework/Versions/A/D3DMetal",
+  "image_facts": ["spike-113", "spike-121", "spike-178"],
+  "builds": [
+    {
+      "gptk": "4.0b3",
+      "adapter": "AMD Compatibility Mode",
+      "vendor_id": "0x1002",
+      "device_id": "0x66af",
+      "facts": ["spike-112", "spike-114", "spike-120", "spike-161", "perf-29"]
+    }
+  ],
+  "negative_control": {
+    "about": "Every path without D3DMetal (Wine's vkd3d, DXVK, wined3d) reports the Mac's own GPU: Apple's vendor id, and on the target Mac the adapter name below. It is what selftest --negative-control expects on the +none engine.",
+    "vendor_id": "0x106b",
+    "adapter_measured": "Apple M6",
+    "facts": ["spike-47", "spike-52", "spike-116"]
+  },
+  "unknown_build": "For a GPTK version without a row here, signal 1 relaxes to: the adapter differs from the negative control (DESIGN.md 11.4). Signal 2 stays mandatory.",
+  "never_set": ["D3DM_VENDOR_ID", "D3DM_DEVICE_ID", "D3DM_DEVICE_DESCRIPTION"],
+  "not_proof": "A mapped libd3dshared, builtin in +loaddll output, and the presence or absence of D3DM log lines prove nothing (perf-30, spike-117)."
+}

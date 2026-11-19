@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature unwind-unsupported.
+# A Wine build without CrossOver's unwinding support (rt-45).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 1,
+  "after_s": 3.0
+ }
+}
+== wine.log ==
+calling personality routine in system library not supported yet

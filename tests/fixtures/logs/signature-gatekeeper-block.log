@@ -1,0 +1,32 @@
+# gameport diagnose fixture for the signature gatekeeper-block.
+# Wine killed as it started (rc -9), with quarantine on an engine key file (plat-25, plat-26).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": -9,
+  "after_s": 0.4
+ },
+ "engine_quarantine": [
+  "wine/bin/wine"
+ ]
+}
+== wine.log ==
+

@@ -1,0 +1,31 @@
+# gameport diagnose fixture for the signature metal-validation-assert.
+# Metal validation on, and an early exit (perf-n03).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {
+  "debug.metal_validation": "on"
+ },
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 134,
+  "after_s": 5.0
+ }
+}
+== wine.log ==
+

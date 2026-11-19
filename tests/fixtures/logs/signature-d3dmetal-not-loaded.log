@@ -1,0 +1,40 @@
+# gameport diagnose fixture for the signature d3dmetal-not-loaded.
+# The window is up on the d3dmetal backend, but vmmap shows no D3DMetal image (spike-113, spike-121).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": true,
+  "first_s": 75.0,
+  "title": "Demo Game",
+  "class": "UnityWndClass",
+  "image": "C:\\Games\\Demo Game\\Demo Game.exe",
+  "own": true
+ },
+ "proof": {
+  "pids": [
+   70001
+  ],
+  "d3dmetal_images": [],
+  "adapter": null,
+  "vendor_id": null,
+  "signals": 0,
+  "proven": false
+ },
+ "exit": null
+}
+== vmmap.txt ==
+# t+30 s: D3DMetal images

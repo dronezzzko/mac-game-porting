@@ -169,7 +169,7 @@ Each row: one testable statement, the DESIGN section implementing it ("none": se
 | R-SKILL-10 | The troubleshooting skill changes one thing at a time: each `game set`, `game fix` or `game deps` call needs a yes through AskUserQuestion first, and for an in-place game the first offer is "switch to a copy" | §13.2 | review |
 | R-SKILL-11 | The tuning skill offers only the §9 keys, marks the experimental ones, gives the WindowServer warning before frame generation (perf-13), and asks before each change | §13.2 | review |
 | R-SKILL-12 | The setup skill runs `doctor --json`, works on the first failing check only, and hands any step that needs sudo, a TTY or a licence to the user as one exact Terminal command; the update skill imports a newer GPTK or runtime side by side, proves it with the self-tests, and switches or rolls back one game at a time | §13.2 | review |
-| R-SKILL-13 | `.claude/settings.json` holds deny rules only, exactly `Bash(sudo *)`, `Bash(*xattr -d*)`, `Bash(*xattr -c*)` and `Bash(*spctl *)`; the guards for deletes and licences live in the CLI (R-SAFE-08, this spec §5.4) | O4 | A |
+| R-SKILL-13 | `.claude/settings.json` holds exactly the deny rules `Bash(sudo *)`, `Bash(*xattr -d*)`, `Bash(*xattr -c*)` and `Bash(*spctl *)`, and ask rules that force a permission prompt for every command carrying a licence flag or a destructive confirmation (`--accept-gptk-license`, `--agree-rosetta-license`, `--accept-installer-eula`, `--confirm`, `--delete-games`, `--remove-brew-formulae`, `game launcher * remove`); the CLI's own guards stay the primary ones (R-SAFE-08, this spec §5.4) | O4, D-18, build-97 | A |
 | R-SKILL-14 | `tools/check_skills.py` checks R-SKILL-01 to R-SKILL-07 and also that each frontmatter block parses as YAML, its fields are among Claude Code's 20 accepted fields (claudecode-09), `argument-hint` is a quoted string, and every file a skill references exists; `claude plugin validate .claude/skills` runs where `claude` is installed and checks YAML only (claudecode-14) | §14.2 | A |
 
 ### 3.7 Documentation (R-DOCS)
@@ -373,7 +373,8 @@ failed, the evidence, one next step and a `README.md#exit-NN` anchor; `--json` g
   AskUserQuestion, having been shown the licence scope and the path of the full text (for GPTK,
   `gameport gptk license <dmg>` writes it to `<root>/cache/gptk-license-<sha>.txt` and returns the path and sha256).
   A timeout or an unclear answer is never acceptance; `allowed-tools` never pre-approves a licence flag (R-SKILL-05).
-- **No deny rule** blocks the licence flags (O2, O4); the two rules above are the guards. The user authorized flag
+- **No deny rule** blocks the licence flags (O2, O4); the two rules above are the guards, and an ask rule makes Claude Code
+  show the exact command for approval before any licence flag runs (R-SKILL-13, build-97). The user authorized flag
   acceptance for test runs on the target Mac (O2, PROGRESS).
 - **Records.** Each acceptance goes into `state/licenses.json` with the licence text's sha256, the image's sha256,
   the time and `via` ("prompt" or "flag"). Each new image asks again, and a changed text hash is called out.

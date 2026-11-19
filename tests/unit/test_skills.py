@@ -32,6 +32,23 @@ SHARED = {
     "gptk-import.md": ("gameport", "gameport-setup", "gameport-update"),
 }
 DENY = ["Bash(sudo *)", "Bash(*xattr -d*)", "Bash(*xattr -c*)", "Bash(*spctl *)"]
+ASK = [
+    "Bash(*--accept-gptk-license*)",
+    "Bash(*--agree-rosetta-license*)",
+    "Bash(*--accept-installer-eula*)",
+    "Bash(*--confirm*)",
+    "Bash(*--delete-games*)",
+    "Bash(*--remove-brew-formulae*)",
+    "Bash(*game launcher * remove*)",
+]
+LICENCE_AND_DESTRUCTIVE_FLAGS = (
+    "--accept-gptk-license",
+    "--agree-rosetta-license",
+    "--accept-installer-eula",
+    "--confirm",
+    "--delete-games",
+    "--remove-brew-formulae",
+)
 SKILL_CLI = "${CLAUDE_SKILL_DIR}/../../../bin/gameport"
 TOOL_PREFIX = f"Bash({SKILL_CLI} "
 ASKED_FIRST = (
@@ -87,9 +104,15 @@ class CheckerTest(unittest.TestCase):
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
         self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stdout + proc.stderr)
 
-    def test_settings_json_holds_only_the_four_deny_rules(self) -> None:
+    def test_settings_json_holds_the_deny_rules_and_the_ask_backstop(self) -> None:
         settings = json.loads((REPO / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(settings, {"permissions": {"deny": DENY}})
+        self.assertEqual(settings, {"permissions": {"deny": DENY, "ask": ASK}})
+
+    def test_every_licence_and_destructive_flag_is_behind_an_ask_rule(self) -> None:
+        """A wildcard allowed-tools entry (port *) also matches these flags; ask beats allow."""
+        for flag in LICENCE_AND_DESTRUCTIVE_FLAGS:
+            with self.subTest(flag=flag):
+                self.assertIn(f"Bash(*{flag}*)", ASK)
 
     def test_only_setup_and_update_are_user_only(self) -> None:
         for skill in SKILLS:

@@ -5,6 +5,15 @@
       "Bash(*xattr -d*)",
       "Bash(*xattr -c*)",
       "Bash(*spctl *)"
+    ],
+    "ask": [
+      "Bash(*--accept-gptk-license*)",
+      "Bash(*--agree-rosetta-license*)",
+      "Bash(*--accept-installer-eula*)",
+      "Bash(*--confirm*)",
+      "Bash(*--delete-games*)",
+      "Bash(*--remove-brew-formulae*)",
+      "Bash(*game launcher * remove*)"
     ]
   }
 }
