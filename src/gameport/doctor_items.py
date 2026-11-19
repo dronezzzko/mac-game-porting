@@ -14,7 +14,7 @@ from gameport import crossover as crossover_mod
 from gameport import gptk_store, layout, winerun
 from gameport import setup_peers as peers
 from gameport.checks import Check
-from gameport.doctor_host import info_warning
+from gameport.doctor_host import SETUP_STEP, info_warning
 from gameport.doctor_parts import guarded, summarise
 from gameport.errors import GameportError
 from gameport.log import redact
@@ -82,13 +82,16 @@ def bottles(scope: Any) -> list[dict[str, Any]]:
 
 def _launcher(scope: Any, entry: dict[str, Any]) -> dict[str, Any]:
     game_id = str(entry["id"]).partition(":")[2]
-    items = peers.call(peers.LAUNCHER_VERIFY, scope.ctx, game_id)
+    items = list(peers.call(peers.LAUNCHER_VERIFY, scope.ctx, game_id))
+    steps = {"LAUNCHER_FAILED": {"command": f"gameport game launcher {game_id} rebuild"}}
+    if any(item.status == "fail" and item.repair == "setup" for item in items):
+        steps["NOT_FOUND"] = SETUP_STEP
     return summarise(
         f"launchers.{game_id}",
         "launchers",
-        list(items),
+        items,
         source=redact(str(entry.get("path", "")), scope.ctx.home) or None,
-        steps={"LAUNCHER_FAILED": {"command": f"gameport game launcher {game_id} rebuild"}},
+        steps=steps,
     )
 
 

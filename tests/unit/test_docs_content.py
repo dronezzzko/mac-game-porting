@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 
-from gameport import rules
+from gameport import gptk_license, rules
 
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / "tools"
@@ -34,6 +34,10 @@ REMOVING_VERBS = ("remove", "delete", "rebuild")
 GPTK_SCOPE = (
     "install, internally use, and test the Apple Software for the sole purpose of developing, testing, or "
     "evaluating video games"
+)
+GPTK_NOTE = (
+    "You may only use this Apple Software in connection with non-copyrighted materials, materials in which "
+    "you own the copyright, or materials you are authorized or legally permitted to use"
 )
 APPLE_SKILLS = (
     "/plugin marketplace add apple/game-porting-toolkit",
@@ -267,6 +271,25 @@ class ReadmeContentTest(unittest.TestCase):
         self.assertIn("No Apple files are in this repository", legal)
         self.assertIn("`HOMEBREW_NO_ANALYTICS=1`", legal)
         self.assertIn("CoreAnalytics", legal)
+
+    def test_the_gptk_prompt_quotes_the_scope_as_the_readme_and_gptk_30_do(self) -> None:
+        """LIC-01: the scope lines of the GPTK prompt quote section 2A(i) through its last words and Apple's
+        IMPORTANT NOTE whole; every piece of them that the README and FACTS gptk-30 quote is in those
+        quotes."""
+        shown = flat(" ".join(gptk_license.SCOPE))
+        clause, note = GPTK_SCOPE + " for use on Apple-branded products", GPTK_NOTE
+        self.assertIn(f'"{clause}"', shown)
+        self.assertIn(f'"{note}."', shown)
+        legal = flat(section(self.text, "Legal notes"))
+        readme = legal[legal.index("**The licence's scope**") : legal.index("2A(iii)")]
+        facts = read("docs/research/FACTS.md").splitlines()
+        row = flat(next(line for line in facts if line.startswith("| gptk-30 |")))
+        gptk_30 = row[: row.index("**§3:**")]
+        for source, text in (("README.md", readme), ("gptk-30", gptk_30)):
+            quotes = [q.rstrip(",.") for q in re.findall(r'"([^"]+)"', text) if q != "IMPORTANT NOTE"]
+            self.assertGreaterEqual(len(quotes), 4, (source, quotes))
+            for quote in quotes:
+                self.assertTrue(quote in clause or quote in note, f"{source} quotes {quote!r}")
 
     def test_readme_gives_apples_source_level_skill_commands(self) -> None:
         apple = section(self.text, "Apple's source-level porting skills")

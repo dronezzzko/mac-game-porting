@@ -99,13 +99,23 @@ def license_of(spec: dict[str, Any]) -> dict[str, Any] | None:
     return {key: found.get(key) for key in LICENSE_KEYS} if isinstance(found, dict) else None
 
 
+def readable(spec: dict[str, Any]) -> bool:
+    """Whether the user can read the verb's terms before accepting them: data/deps.json gives a url or a text
+    for them and does not mark them "readable": false, as it does for d3dcompiler_47, whose copy carries no
+    licence text."""
+    found = spec.get("license") or {}
+    return bool(found.get("url") or found.get("text")) and found.get("readable") is not False
+
+
 def _license_lines(spec: dict[str, Any], lic: dict[str, Any]) -> list[str]:
     lines = [f"{spec['label']} ({spec['verb']}) comes under {lic['name']}."]
     if lic.get("url"):
         lines.append(f"Its terms: {lic['url']}")
     if lic.get("text"):
         lines.append(f"Its text: {lic['text']}.")
-    return [*lines, "Installing it accepts that licence."]
+    if readable(spec):
+        return [*lines, "Installing it accepts that licence."]
+    return [*lines, "There is no licence text to read; typing accept installs it anyway."]
 
 
 def acceptance(
@@ -119,9 +129,12 @@ def acceptance(
     if lic is None:
         return None
     verb = spec["verb"]
+    prompt = f"type accept at the prompt of `gameport game deps {game_id} add {verb}` in Terminal"
+    first = "Read the licence, then"
+    if not readable(spec):
+        first = "There is no licence text to read; to install it anyway,"
     step = {
-        "text": "Read the licence, then type accept at the prompt of "
-        f"`gameport game deps {game_id} add {verb}` in Terminal, or add {LICENSE_FLAG} yourself.",
+        "text": f"{first} {prompt}, or add {LICENSE_FLAG} yourself.",
         "command": f"gameport game deps {game_id} add {verb} {LICENSE_FLAG}",
     }
     data = {"game": game_id, "verb": verb, "license": lic}

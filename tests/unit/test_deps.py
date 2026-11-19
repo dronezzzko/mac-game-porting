@@ -122,6 +122,24 @@ class DepsTest(unittest.TestCase):
         (item,) = gptk_license.acceptances(self.p.root)
         self.assertEqual((item["via"], item["installer"]), ("prompt", "VC_redist.x64.exe"))
 
+    def test_only_terms_with_a_text_to_read_are_called_a_licence_to_read_and_accept(self) -> None:
+        """LIC-08: the prompt ends "Installing it accepts that licence." and the next step says "Read the
+        licence" only for terms the user can read first; d3dcompiler_47's copy carries no licence text, so its
+        prompt and next step say that instead."""
+        for verb, readable in (("corefonts", True), ("vcrun2022", True), ("d3dcompiler_47", False)):
+            with self.subTest(verb=verb):
+                self.winetricks(verb)
+                ctx = self.ctx(typed="no\n")
+                err = self.failure(deps.add_dep, ctx, "my-game", verb)
+                self.assertEqual((err.name, err.code), ("NEEDS_INSTALLER_EULA", 25))
+                shown = " ".join(self.err.getvalue().split())
+                text = err.next_step_dict()["text"]
+                self.assertEqual("Installing it accepts that licence." in shown, readable, shown)
+                self.assertEqual(text.startswith("Read the licence, then type accept"), readable, text)
+                self.assertEqual("There is no licence text to read" in shown, not readable, shown)
+                self.assertEqual(text.startswith("There is no licence text to read"), not readable, text)
+                self.assert_nothing_changed(ctx)
+
     def test_anything_else_typed_is_no(self) -> None:
         self.winetricks("corefonts")
         ctx = self.ctx(typed="yes\n")

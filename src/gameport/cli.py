@@ -126,8 +126,8 @@ OPTION_HELP: dict[str, dict[str, str]] = {
         "--no-homebrew": "set up without Homebrew, so without winetricks and the dependencies it installs",
         "--keep-toolchain": "keep the compiler that builds the test programs instead of deleting it",
         "--skip-selftest": "skip the D3D11, D3D12 and media self-tests",
-        "--offline": "take the Wine runtime's archive from DIR instead of downloading it (its sha256 is "
-        "still checked)",
+        "--offline": "take the Wine runtime's and llvm-mingw's archives from the download cache or DIR "
+        "instead of downloading them (their sha256 is still checked)",
         "--root": "keep gameport's state in DIR; a link at the default root path points there",
         "--stage1": "the mark ./setup passes when it hands over; setup runs the same without it",
     },

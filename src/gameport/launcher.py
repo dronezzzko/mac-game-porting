@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from gameport import bottle, checks, gameloc, launcher_icon, layout, paths, peers, recipe
+from gameport import state as state_mod
 from gameport.checks import Check
 from gameport.errors import GameportError
 from gameport.filetree import QUARANTINE, sha256_file
@@ -31,6 +32,10 @@ USAGE = {
     "NSCameraUsageDescription": "{title} runs a Windows game through Wine, which may use the camera.",
     "NSLocalNetworkUsageDescription": "{title} runs a Windows game through Wine, which may look for other "
     "players on your local network.",
+}
+TOOL_STEP = {
+    "text": "Run ./setup in the gameport folder; it rewrites the path the launchers use.",
+    "command": "./setup",
 }
 
 
@@ -237,6 +242,22 @@ def create(ctx: Any, game_id: str, *, directory: str | None = None) -> str:
     return app
 
 
+def _tool_check(tool: Any, home: str) -> Check:
+    """The plist's GameportTool, the root's bin/gameport, and the checkout's bin/gameport it execs: a moved or
+    deleted checkout leaves the pointer in place, and only ./setup in the gameport folder writes it again."""
+    if not (isinstance(tool, str) and os.access(tool, os.X_OK)):
+        detail = "the launcher cannot find the gameport tool"
+        return Check("tool", "fail", detail, "NOT_FOUND", repair="setup")
+    target = state_mod.pointer_target(tool)
+    if target is not None and not os.access(target, os.X_OK):
+        why = "is missing: the gameport folder was moved or deleted"
+        if os.path.lexists(target):
+            why = "cannot run"
+        detail = f"{redact(tool, home)} runs {redact(target, home)}, which {why}"
+        return Check("tool", "fail", detail, "NOT_FOUND", repair="setup")
+    return checks.ok("tool", redact(tool, home))
+
+
 def verify(ctx: Any, game_id: str) -> list[Check]:
     """`game launcher ID verify`: present, plist, tool path, unchanged tree, signature, no quarantine."""
     state = ctx.state
@@ -253,12 +274,7 @@ def verify(ctx: Any, game_id: str) -> list[Check]:
         found.append(Check("plist", "fail", "the launcher's Info.plist is damaged", "STATE_INVALID"))
     else:
         found.append(checks.ok("plist", f"GameportGameId {game_id}"))
-    if not (isinstance(tool, str) and os.access(tool, os.X_OK)):
-        found.append(
-            Check("tool", "fail", "the launcher cannot find the gameport tool", "NOT_FOUND", repair="setup")
-        )
-    else:
-        found.append(checks.ok("tool", redact(tool, ctx.home)))
+    found.append(_tool_check(tool, ctx.home))
     if tree_sha256(app) != entry.get("tree_sha256"):
         found.append(Check("tree", "fail", "the bundle changed after gameport made it", "LAUNCHER_FAILED"))
     else:

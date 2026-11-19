@@ -486,6 +486,21 @@ class PartsTest(DoctorCase):
         )
         self.assertEqual(check["next_step"]["command"], "gameport game launcher demo rebuild")
 
+    def test_a_launcher_whose_tool_is_gone_gets_setup_as_its_next_step(self) -> None:
+        """DOC-03: a moved or deleted checkout leaves the root's pointer behind; ./setup in the gameport
+        folder writes it again, so that is the next step, not the game list of 93's table text."""
+        world = World(self)
+        world.ctx.home = world.home
+        app = os.path.join(world.home, "Demo.app")
+        entry = {"id": "launcher:demo", "kind": "app-bundle", "owned": True, "path": app}
+        world.state.manifest().add_entry(entry)
+        gone = Check("tool", "fail", "it runs a checkout that is missing", "NOT_FOUND", repair="setup")
+        fake_module(self, "gameport.launcher", verify=lambda ctx, game_id: [Check("plist", "ok", "ok"), gone])
+        check = doctor_items.launchers(self.scope(world.ctx))[0]
+        self.assertEqual((check["status"], check["name"]), ("fail", "NOT_FOUND"))
+        self.assertEqual(check["next_step"]["command"], "./setup")
+        self.assertIn("gameport folder", check["next_step"]["text"])
+
     def test_games_on_a_provisional_backend_after_a_gptk_import(self) -> None:
         world = World(self)
         shutil.rmtree(layout.gptk_root(world.root))

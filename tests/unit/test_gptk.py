@@ -57,6 +57,14 @@ DYLIB_REQ = "-R=" + gptk_verify.requirement("com.apple.libd3dshared")
 DMG_NAME = "Evaluation_environment_for_Windows_games_4.0_beta_3.dmg"
 RTF = b"{\\rtf1\\ansi SOFTWARE LICENSE AGREEMENT FOR GAME PORTING TOOLKIT}"
 GID = "4.0b3-33039000000000-1"
+SCOPE_2A_I = (
+    '"install, internally use, and test the Apple Software for the sole purpose of developing, testing, or '
+    'evaluating video games for use on Apple-branded products"'
+)
+IMPORTANT_NOTE = (
+    '"You may only use this Apple Software in connection with non-copyrighted materials, materials in which '
+    'you own the copyright, or materials you are authorized or legally permitted to use."'
+)
 LPIC_ENGLISH_AT_5002 = struct.pack(">HH", 2, 2) + struct.pack(">HHH", 3, 1, 0) + struct.pack(">HHH", 0, 2, 0)
 
 
@@ -229,6 +237,9 @@ class ImportTest(GptkCase):
         self.assertTrue(os.path.isfile(text), "the text is ready for the user to read")
         self.assertEqual(err.data["license_sha256"], hashlib.sha256(RTF).hexdigest())
         self.assertEqual(gptk_license.acceptances(self.r.root), [])
+        scope = " ".join(err.data["scope"])
+        self.assertIn(SCOPE_2A_I, scope, "LIC-01: section 2A(i) through its last words")
+        self.assertIn(IMPORTANT_NOTE, scope, "LIC-01: Apple's IMPORTANT NOTE, word for word")
 
     def test_prompt_accept_and_decline(self) -> None:
         self.ctx = make_ctx(self.host, self.r, interactive=True, stdin="no\n")
@@ -238,7 +249,9 @@ class ImportTest(GptkCase):
         self.run_import(accept_flag=False)
         self.assertEqual(gptk_license.acceptances(self.r.root)[-1]["via"], "prompt")
         prompt = self.ctx.ui.stderr.getvalue()
-        self.assertIn("sole purpose of developing, testing, or evaluating video games", prompt)
+        shown = " ".join(prompt.split())
+        self.assertIn(SCOPE_2A_I, shown)
+        self.assertIn(IMPORTANT_NOTE, shown)
         self.assertIn("Type accept to confirm", prompt)
 
     def test_every_import_asks_again(self) -> None:
@@ -733,7 +746,7 @@ class LicenseTextTest(GptkCase):
             with self.subTest(stdin=stdin):
                 shown = self.shown(stdin, accepted=accepted)
                 self.assertLess(shown.index(LICENSE_TEXT.strip()), shown.index(gptk_license.SCOPE[0]))
-                self.assertLess(shown.index(gptk_license.SCOPE[1]), shown.index("Type accept to confirm"))
+                self.assertLess(shown.index(gptk_license.SCOPE[-1]), shown.index("Type accept to confirm"))
         self.assertEqual(gptk_license.acceptances(self.r.root)[-1]["via"], "prompt")
 
     def test_an_unknown_text_is_shown_too(self) -> None:

@@ -263,6 +263,37 @@ class LauncherTest(unittest.TestCase):
         code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "verify")
         self.assertEqual(code, 93)
 
+    def test_verify_reads_the_checkout_the_pointer_runs(self) -> None:
+        """DOC-03: the root's bin/gameport outlives a moved or deleted checkout, so the tool check reads the
+        checkout's bin/gameport that it execs; a missing one is 93, with ./setup in the gameport folder
+        next."""
+        self.sign_ok()
+        launcher.create(self.w.ctx, GAME)
+        checkout = os.path.join(self.w.r.base, "gameport checkout")
+        tool = os.path.join(checkout, "bin", "gameport")
+        os.makedirs(os.path.dirname(tool))
+        with open(tool, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(tool, 0o755)
+        state.State(self.w.root, self.w.host, home=self.w.home, repo=checkout).write_tool_pointer()
+        self.assertEqual(state.pointer_target(layout.tool_pointer(self.w.root)), tool)
+        found = {c.name: c for c in launcher.verify(self.w.ctx, GAME)}
+        self.assertEqual(found["tool"].status, "ok")
+        moved = checkout + " moved"
+        for gone in ("moved", "deleted"):
+            if gone == "moved":
+                os.rename(checkout, moved)
+            else:
+                remove_tree(moved)
+            with self.subTest(checkout=gone):
+                found = {c.name: c for c in launcher.verify(self.w.ctx, GAME)}
+                self.assertEqual((found["tool"].status, found["tool"].error), ("fail", "NOT_FOUND"))
+                self.assertIn("the gameport folder was moved or deleted", found["tool"].detail)
+                code, env, _ = self.w.cli("--json", "game", "launcher", GAME, "verify")
+                self.assertEqual((code, env["name"]), (93, "NOT_FOUND"))
+                self.assertEqual(env["next_step"]["command"], "./setup")
+                self.assertIn("Run ./setup in the gameport folder", env["next_step"]["text"])
+
     def test_icon_from_the_exe(self) -> None:
         exe = os.path.join(self.w.game_dir, EXE)
         b.write_pe(exe, resources=b.icon_resources([PNG]))

@@ -60,7 +60,7 @@
           "gptk": "4.0b3-33039000000000-1",
           "d3d11": "pass",
           "d3d12": "pass",
-          "example_game": "renders; main menu not yet observed"
+          "example_game": "renders; main menu reached on D3DMetal, confirmed on screen on 2026-11-19 (Tier B, build-155)"
         }
       ],
       "facts": ["rt-13", "rt-14", "judge-01", "gptk-46", "spike-19", "spike-21", "spike-30", "spike-33", "spike-41", "rel-22"]

@@ -9,6 +9,7 @@ import json
 import os
 import plistlib
 import re
+import shlex
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -282,6 +283,23 @@ def pointer_script(repo: str) -> str:
     target = os.path.join(repo, "bin", "gameport")
     quoted = "'" + target.replace("'", "'\\''") + "'"
     return f'#!/bin/sh\nexec {quoted} "$@"\n'
+
+
+def pointer_target(path: str) -> str | None:
+    """The checkout's bin/gameport that the pointer script at path execs, read as pointer_script writes it, or
+    None when the file is not such a script or cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if len(lines) != 2 or lines[0] != "#!/bin/sh":
+        return None
+    try:
+        words = shlex.split(lines[1])
+    except ValueError:
+        return None
+    return words[1] if len(words) == 3 and words[0] == "exec" and words[2] == "$@" else None
 
 
 def _read_ref(git_dir: str, common_dir: str, ref: str) -> str | None:

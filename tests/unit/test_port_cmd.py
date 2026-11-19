@@ -145,6 +145,10 @@ class PlanTest(unittest.TestCase):
         shutil.rmtree(layout.runtimes_dir(self.p.root))
         code, env, _ = self.p.port("--plan-only", "--", self.p.game(UNITY))
         self.assertEqual((code, env["message"]), (93, "no engine is installed yet"))
+        self.assertEqual(
+            (env["next_step"]["text"], env["next_step"]["command"]),
+            ("Run ./setup; it installs the engine a port needs.", "./setup"),
+        )
 
     def test_non_interactive_without_yes_is_pending(self) -> None:
         folder = self.p.game(UNITY)

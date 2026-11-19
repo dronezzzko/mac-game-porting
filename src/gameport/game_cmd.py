@@ -269,6 +269,8 @@ def launcher(ctx: Any, args: Any) -> dict[str, Any]:
         found = launchers.verify(ctx, game_id)
         failed = checks.first_error(found, f"the launcher of {game_id}")
         if failed is not None:
+            if next(c for c in found if c.status == "fail").repair == "setup":
+                failed.next_step = launchers.TOOL_STEP
             raise failed
         return {"game": game_id, "checks": [c.as_dict() for c in found], "message": "the launcher is intact"}
     if args.action == "rebuild":

@@ -229,6 +229,12 @@ class HelpTextTest(unittest.TestCase):
                     missing.append(f"{' '.join(words)}: {name}")
         self.assertEqual(missing, [])
 
+    def test_setup_offline_names_both_archives_it_covers(self) -> None:
+        """--offline DIR covers llvm-mingw's archive as well as the runtime's (helpers_build.offline_dirs)."""
+        text = cli.OPTION_HELP["setup"]["--offline"]
+        for words in ("Wine runtime", "llvm-mingw", "download cache", "sha256"):
+            self.assertIn(words, text)
+
     def test_help_texts_belong_to_real_options(self) -> None:
         leaves = dict(leaf_parsers(cli.build_parser()))
         self.assertLessEqual(set(cli.OPTION_HELP), {name for name, *_ in cli.LEAVES})

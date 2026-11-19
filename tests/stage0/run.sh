@@ -818,6 +818,31 @@ test_uninstall_without_python() {
   expect_no_handoff
 }
 
+# Without Python: the pin setup put on winetricks comes off before its uninstall line (Homebrew refuses to
+# uninstall a pinned formula, build-125), a formula gameport never pinned gets no unpin, and ./setup's note in
+# ~/Library/Caches is listed, also when it is all that is left.
+test_uninstall_by_hand_unpins_and_lists_the_note() {
+  have rosetta brew
+  root="$case_dir/home/Library/Application Support/gameport"
+  note="$case_dir/home/Library/Caches/gameport-stage0-installed"
+  /bin/mkdir -p "$root" "${note%/*}"
+  printf '%s\n' '{"schema": "gameport.manifest/1", "entries": [' \
+    '{"id": "brew:winetricks", "kind": "brew-formula", "owned": true, "preexisting": false, "pinned": true},' \
+    '{"id": "brew:p7zip", "kind": "brew-formula", "owned": true, "pinned": false, "dependency_of": "winetricks"}]}' \
+    >"$root/manifest.json"
+  printf 'rosetta:prompt\n' >"$note"
+  run --uninstall
+  expect_exit 42
+  expect_text "Homebrew formula winetricks: /opt/homebrew/bin/brew unpin winetricks (setup pinned it); then, only if"
+  expect_text "lists nothing, /opt/homebrew/bin/brew uninstall winetricks"
+  expect_text "Homebrew formula p7zip: /opt/homebrew/bin/brew uninstall p7zip (only if"
+  expect_text "$note   (./setup's note of what it installed, not yet recorded)"
+  /bin/rm -rf "$root"
+  run --uninstall
+  expect_exit 42
+  expect_text "$note   (./setup's note"
+}
+
 test_uninstall_nothing_there() {
   have rosetta brew
   run --uninstall
@@ -867,7 +892,8 @@ test_homebrew_wrong_team test_homebrew_gatekeeper_rejects test_homebrew_installe
 test_homebrew_broken_after_install test_homebrew_adopted_but_broken test_no_homebrew test_disk_space
 test_pins_damaged test_real_pins_row_is_usable test_interrupted_download test_terminated_download test_usage_errors
 test_help test_uninstall_runs_the_cli
-test_uninstall_without_python test_uninstall_nothing_there test_sysroot_ignored_without_gameport_test
+test_uninstall_without_python test_uninstall_by_hand_unpins_and_lists_the_note test_uninstall_nothing_there
+test_sysroot_ignored_without_gameport_test
 test_tools_called_by_absolute_path"
 
 total=0

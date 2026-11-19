@@ -48,6 +48,9 @@ class PinsFileTest(unittest.TestCase):
             (fallback["default"], fallback["size"], fallback["verified"]), (False, 458712088, [])
         )
         self.assertEqual(default["verified"][0]["gptk"], GID)
+        example = default["verified"][-1]["example_game"]
+        self.assertIn("main menu reached on D3DMetal", example, "Tier B confirmed it (build-155)")
+        self.assertNotIn("not yet", example)
 
     def test_artifacts_for_stage_0_and_the_toolchain(self) -> None:
         brew = pins.artifact("homebrew", self.doc)

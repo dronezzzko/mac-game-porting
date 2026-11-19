@@ -27,8 +27,12 @@ IMPORT_COMMAND = "gameport gptk import <dmg>"
 ACCEPT_WORD = "accept"
 SCHEMA = 1
 SCOPE = (
-    "Apple's licence for these files (section 2A) lets you install, internally use, and test them for the "
-    "sole purpose of developing, testing, or evaluating video games.",
+    "Section 2A(i) of Apple's licence for these files lets you \"install, internally use, and test the "
+    "Apple Software for the sole purpose of developing, testing, or evaluating video games for use on "
+    'Apple-branded products".',
+    'Its IMPORTANT NOTE says: "You may only use this Apple Software in connection with non-copyrighted '
+    "materials, materials in which you own the copyright, or materials you are authorized or legally "
+    'permitted to use."',
     "It allows distribution only for non-commercial purposes (2A, 2C) and forbids modifying the files (2D); "
     "gameport uses them unmodified and never redistributes them.",
 )

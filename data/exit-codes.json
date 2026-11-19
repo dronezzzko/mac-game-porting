@@ -203,7 +203,7 @@
      "command": "gameport game fix <id> list"},
     {"code": 89, "name": "COPY_VERIFY_FAILED", "class": "ops",
      "when": "a GPTK, runtime or game copy does not match its source, or Apple's notices beside a GPTK copy or an engine were lost or changed",
-     "next_step": "The staging copy was discarded; rerun."},
+     "next_step": "A copy that failed while it was being made was already discarded, so a rerun starts clean. A damaged runtime or engine is repaired by the command given here: `gameport runtime verify <id> --repair`, or `gameport gptk verify <id> --repair`, which also puts back an engine's lost or changed notices. A damaged GPTK copy needs its image imported again."},
     {"code": 90, "name": "STATE_INVALID", "class": "state",
      "when": "manifest or journal unreadable, a newer layout, or a damaged launcher plist",
      "next_step": "Run `gameport doctor --deep`.",

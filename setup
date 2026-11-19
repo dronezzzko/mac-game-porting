@@ -643,7 +643,11 @@ uninstall_by_hand() {
   if [ -f "$config" ] && value=$("$PLUTIL" -extract launcher_dir raw -o - "$config" 2>/dev/null); then
     launchers=$value
   fi
-  if [ ! -e "$root" ] && [ ! -e "$launchers" ]; then
+  note=$HOME/$KEPT_DIR/$KEPT_NAME
+  if [ ! -f "$note" ] || [ -h "$note" ]; then
+    note=
+  fi
+  if [ ! -e "$root" ] && [ ! -e "$launchers" ] && [ -z "$note" ]; then
     info "Nothing to remove: there is no gameport root at $root and no launcher folder at $launchers."
     exit 0
   fi
@@ -669,14 +673,21 @@ uninstall_by_hand() {
     kind=$("$PLUTIL" -extract "entries.$i.kind" raw -o - "$manifest" 2>/dev/null) || kind=
     path=$("$PLUTIL" -extract "entries.$i.path" raw -o - "$manifest" 2>/dev/null) || path=
     id=$("$PLUTIL" -extract "entries.$i.id" raw -o - "$manifest" 2>/dev/null) || id=
+    pinned=$("$PLUTIL" -extract "entries.$i.pinned" raw -o - "$manifest" 2>/dev/null) || pinned=
     i=$((i + 1))
     if [ "$owned" != true ]; then
       continue
     fi
     case $kind:$path in
     brew-formula:*)
-      printf '  Homebrew formula %s: /opt/homebrew/bin/brew uninstall %s (only if brew uses --installed %s lists nothing)\n' \
-        "${id#brew:}" "${id#brew:}" "${id#brew:}"
+      formula=${id#brew:}
+      if [ "$pinned" = true ]; then
+        printf '  Homebrew formula %s: /opt/homebrew/bin/brew unpin %s (setup pinned it); then, only if brew uses --installed %s lists nothing, /opt/homebrew/bin/brew uninstall %s\n' \
+          "$formula" "$formula" "$formula" "$formula"
+      else
+        printf '  Homebrew formula %s: /opt/homebrew/bin/brew uninstall %s (only if brew uses --installed %s lists nothing)\n' \
+          "$formula" "$formula" "$formula"
+      fi
       ;;
     *:"\$DARWIN_USER_CACHE_DIR"/*)
       if [ -z "$cache" ]; then
@@ -688,6 +699,9 @@ uninstall_by_hand() {
     *:/*) printf '  %s   (%s)\n' "$path" "$kind" ;;
     esac
   done
+  if [ -n "$note" ]; then
+    printf "  %s   (./setup's note of what it installed, not yet recorded)\n" "$note"
+  fi
   printf 'Homebrew itself, the Command Line Tools and Rosetta 2 stay; they belong to macOS and to you.\n'
   die "$EX_CLT_UNAVAILABLE" "gameport's uninstaller needs Python 3.9 or later, and ${clt_problem:-the Command Line Tools are not installed}" \
     "Remove the paths listed above yourself, or install the Command Line Tools with xcode-select --install and run ./setup --uninstall again."

@@ -171,6 +171,9 @@ class GptkCommandTest(CliCase):
         engine.mark_selftest(self.state(), EID, "pass")
         code, env = self.run_cli("gptk", "verify", GID)
         self.assertEqual((code, env["name"]), (89, "COPY_VERIFY_FAILED"))
+        self.assertEqual(env["next_step"]["command"], f"gameport gptk verify {GID} --repair")
+        self.assertIn("puts back an engine's lost or changed notices", env["next_step"]["text"])
+        self.assertNotIn("staging copy was discarded", env["next_step"]["text"], "nothing was staged here")
         calls = len(self.hosts[-1].calls) if self.hosts else 0
         code, env = self.run_cli("gptk", "verify", GID, "--repair")
         result = env["data"]["gptk"][0]

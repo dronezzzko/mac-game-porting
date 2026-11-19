@@ -216,7 +216,8 @@ def _no_default_engine(root: str) -> GameportError:
     step, so engines can be installed with none chosen yet (setup stopped at a hands-on step before it)."""
     installed = engines.engine_ids(root)
     if not installed:
-        return GameportError("NOT_FOUND", "no engine is installed yet", next_step={"command": "./setup"})
+        step = {"text": "Run ./setup; it installs the engine a port needs.", "command": "./setup"}
+        return GameportError("NOT_FOUND", "no engine is installed yet", next_step=step)
     return GameportError(
         "NOT_FOUND",
         "no default engine is chosen yet: ./setup chooses one in its last step, once the GPTK step and the "
