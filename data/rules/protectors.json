@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "about": "PE signatures ported from Detect It Easy's db/PE rules at commit 987f00d813 (MIT; compat-49, compat-56) into data, plus the .bind section check from compat-28. Each is a hint for the inspect verdict (DESIGN 8.1 step 5, 8.5), never proof. A protector matches when every condition of one of its rules holds. Conditions: native (no CLR header), bits, min_sections, min_imports, signed, sections_all, section_any (regexes), section_set (a named list of regexes), last_sections (the last section names, in order), numbered_last_section (the last section other than .reloc and .rsrc is .vmp0, or ends in digit N with the same prefix and every lower digit present), import (DLL names), import_regex, import_function, single_ordinal_import, export_regex, import_and_ep_in_last_section, ep (byte patterns at the entry point; ?? is any byte), overlay_prefix, bytes_in_image (searched from the first section to the overlay). Not ported: DIE's disassembly-based checks (newer Arxan GuardIT, VMProtect deep scan) and checks that read another file's version.",
+  "protectors": [
+    {
+      "id": "steam-drm-wrapper",
+      "name": "Steam DRM wrapper",
+      "kind": "drm",
+      "tier": "needs-store",
+      "why": "Steam's DRM wrapper checks ownership by starting Steam before the game, so the game needs the Steam client in its bottle.",
+      "source": "compat-28 (Steamless: a .bind section); Detect It Easy db/PE protection rule for the Steam DRM wrapper @987f00d813 (entry-point patterns)",
+      "rules": [
+        {"section_any": ["^\\.bind$"], "options": "a .bind section"},
+        {"bits": 32, "ep": ["e8 00 00 00 00 50 53 51 52 56 57 55 8b 44 24 ?? 2d ?? ?? ?? ?? 8b cc 83 e4 ?? 51 51 51 50 e8 ?? ?? ?? ?? 83 c4 ?? 59 59 59 8b e1 89 44 24 ?? 5d 5f 5e 5a 59 5b 58 c3"]},
+        {"bits": 64, "ep": ["e8 00 00 00 00 50 53 51 52 56 57 55 41 50 41 51 41 52 41 53 41 54 41 55 41 56 41 57 48 8b 4c 24 ?? 48 81 e9 ?? ?? ?? ?? 48 8b c4 48 83 e4 ?? 50 50 48 83 ec ?? e8 ?? ?? ?? ?? 48 83 c4 ?? 59 59"], "options": "x64"}
+      ]
+    },
+    {
+      "id": "denuvo",
+      "name": "Denuvo Anti-Tamper",
+      "kind": "drm",
+      "tier": "info",
+      "why": "Denuvo limits activations to five per game per 24 hours, so gameport never rebuilds a bottle needlessly; it is a hint, not proof.",
+      "source": "Detect It Easy db/PE/protection_Denuvo.5.sg @987f00d813 (compat-29, compat-30, compat-59)",
+      "section_sets": {
+        "denuvo-like": ["^\\.[ex](text|code)$", "^\\.([eu]|my|s[xr]|x[pd])data$", "^\\.arch$", "^\\.xtls$"]
+      },
+      "rules": [
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["51 52 41 50 41 51 4c 8d ?? ?? ?? ?? ?? 4c 8d ?? ?? ?? ?? ?? 4d 29 c1"], "version": "1.0"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["48 8d 0d ?? ?? ?? ?? e9 ?? ?? ?? ??"], "version": "2.0a"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["48 89 ?? ?? ?? ?? ?? 48 89 ?? ?? ?? ?? ?? 4c 89 ?? ?? ?? ?? ?? 4c 89 ?? ?? ?? ?? ?? 48 83 fa 01"], "version": "2.0b"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["?? ?? ?? ?? ?? ?? ?? ?? 4c 89 1c 24 49 89 e3"], "version": "3.0a"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["48 8d 64 24 ?? 50 51 52 80 3d ?? ?? ?? ?? ?? 75 ?? 48 8d 05 ?? ?? ?? ?? 48 8d 0d ?? ?? ?? ??", "48 8d a4 24 ?? ?? ?? ?? 50 51 52 80 3d ?? ?? ?? ?? ?? 75 ?? 48 8d 05 ?? ?? ?? ?? 48 8d 0d ?? ?? ?? ??"], "version": "12.0-17.0+"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["4d 8d ?? ?? ?? ?? ?? ?? ?? ?? ?? 48 89 ?? ?? ?? ?? ?? 48 8d ?? ?? 48 89 ?? 48 89 ?? 48 89"], "version": "3.0b"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["47 61 6d 65 41 73 73 65 6d 62 6c 79 44 65 6e 75 76 6f 44 72 6d 2e 64 6c 6c"], "options": "Unity (the protected code is GameAssembly.dll)"},
+        {"native": true, "min_sections": 11, "bits": 64, "ep": ["48 83 ec ?? 48 8d 0d ?? ?? ?? ?? ff 15 ?? ?? ?? ?? 83 f8 00 74 ?? 48 83 c4 58 48 89 25 ?? ?? ?? ?? e9 ?? ?? ?? ?? 48 31 c9", "48 83 ec 28 48 8d 0d ?? ?? ?? ?? ff 15 ?? ?? ?? ?? 83 f8 00 74 ?? 48 83 c4 28 48 89 25 ?? ?? ?? ?? e9 ?? ?? ?? ?? 48 31 c9"], "version": "18.0-19.0"},
+        {"native": true, "min_sections": 11, "bits": 64, "section_set": "denuvo-like", "bytes_in_image": "64 65 6e 75 76 6f 5f 61 74 64 00 00 00 00 00 00"},
+        {"native": true, "min_sections": 11, "bits": 64, "section_set": "denuvo-like", "import": ["steam_api64.dll"], "options": "Steam"},
+        {"native": true, "min_sections": 11, "bits": 64, "section_set": "denuvo-like", "import": ["eossdk-win64-shipping.dll"], "options": "Epic Games"},
+        {"native": true, "min_sections": 11, "bits": 64, "section_set": "denuvo-like", "import": ["denuvo64.dll"], "options": "x64"},
+        {"native": true, "min_sections": 11, "bits": 32, "ep": ["55 89 e5 8d ?? ?? ?? ?? ?? ?? e8 ?? ?? ?? ?? e8 ?? ?? ?? ?? e8 ?? ?? ?? ?? e8 ?? ?? ?? ??"], "version": "1.0"},
+        {"native": true, "min_sections": 11, "bits": 32, "ep": ["8d ?? ?? ?? ?? ?? ?? 89 7c 24 04 89 e7"], "version": "2.0"},
+        {"native": true, "min_sections": 11, "bits": 32, "import": ["steam_api.dll"], "options": "Steam"},
+        {"native": true, "min_sections": 11, "bits": 32, "section_set": "denuvo-like", "import": ["eossdk-win32-shipping.dll"], "options": "Epic Games Store"},
+        {"native": true, "min_sections": 11, "bits": 32, "section_set": "denuvo-like", "import": ["uplay_r1_loader.dll"], "options": "uPlay"},
+        {"native": true, "section_set": "denuvo-like", "import": ["dbdata.dll"], "options": "dbdata.dll"},
+        {"native": true, "section_set": "denuvo-like", "import": ["uplay_r1_loader64.dll"], "options": "uPlay"},
+        {"native": true, "import_regex": "^core[\\\\/]activation(64)?\\.dll$", "options": "Origin"},
+        {"native": true, "min_imports": 11, "import_regex": "^d3d", "export_regex": "^GetDenuvo(TimeTicketRequest|TicketLocation)$"}
+      ]
+    },
+    {
+      "id": "denuvo-anticheat",
+      "name": "Denuvo Anti-Cheat",
+      "kind": "anticheat",
+      "tier": "per-title",
+      "why": "Denuvo Anti-Cheat uses a kernel driver; AWACY rates its titles Running or Supported on Linux, so it varies by title.",
+      "source": "Detect It Easy db/PE/protection_Denuvo.5.sg @987f00d813 (marker export; compat-12, compat-43, compat-55)",
+      "rules": [
+        {"native": true, "export_regex": "^ANTICHEAT_OBFUSCATE_(?:.+_)?CODEMARKER$"}
+      ]
+    },
+    {
+      "id": "securom",
+      "name": "SecuROM",
+      "kind": "drm",
+      "tier": "info",
+      "why": "WineHQ's copy-protection list (partly stale) shows older SecuROM 4.xx working; newer versions vary.",
+      "source": "Detect It Easy db/PE/protector_SecuROM.2.sg @987f00d813 (compat-31, compat-32)",
+      "rules": [
+        {"last_sections": [".securom"], "version": "pre-8.03.03"},
+        {"sections_all": [".dsstext"], "version": "8.03.03+"},
+        {"overlay_prefix": "41 64 64 44 03", "options": "an AddD overlay"},
+        {"section_any": ["^\\.cms_[td]$"], "version": "1.X-4.6"}
+      ]
+    },
+    {
+      "id": "safedisc",
+      "name": "SafeDisc",
+      "kind": "drm",
+      "tier": "info",
+      "why": "WineHQ's copy-protection list (partly stale) shows SafeDisc 1.x and 2.x working; later versions vary.",
+      "source": "Detect It Easy db/PE/protector_SafeDisc.2.sg @987f00d813 (compat-31, compat-32)",
+      "rules": [
+        {"native": true, "ep": ["55 8b ec 60 bb ?? ?? ?? ?? 33 c9 8a 0d ?? ?? ?? ?? 85 c9 74 ?? b8 ?? ?? ?? ?? 2b c3 83 e8 ?? eb"]},
+        {"native": true, "min_sections": 4, "last_sections": ["stxt774", "stxt371"], "import_and_ep_in_last_section": true}
+      ]
+    },
+    {
+      "id": "starforce",
+      "name": "StarForce",
+      "kind": "drm",
+      "tier": "info",
+      "why": "WineHQ lists StarForce as not working (Wine bug 3260).",
+      "source": "Detect It Easy db/PE/protector_StarForce.2.sg @987f00d813 (compat-31, compat-32)",
+      "rules": [
+        {"ep": ["68 ?? ?? ?? ?? ff 25 ?? ?? 63"], "version": "3.0"},
+        {"ep": ["68 ?? ?? ?? ?? ff 25 ?? ?? 57"], "version": "1.1", "options": "ProActive"},
+        {"ep": ["57 68 ?? 0d 01 00 68 00 ?? ?? 00 e8 50 ?? ff ff 68 ?? ?? ?? 00 68 ?? ?? ?? 00 68 ?? ?? ?? 00 68 ?? ?? ?? 00 68 ?? ?? ?? 00"], "options": "Protection Driver"},
+        {"ep": ["e8 ?? ?? ?? ?? 00 00 00 00 00 00"], "version": "3.X"},
+        {"ep": ["60 e8 00 00 00 00 58 83 c0 08"], "sections_all": [".brick"], "version": "3.4"},
+        {"ep": ["68 ?? ?? ?? ?? ff 25 ?? ?? ?? ?? 00 00 00 00 00"], "version": "3.X"},
+        {"import": ["protect.dll"], "sections_all": [".ps4"], "version": "4.X-5.X"},
+        {"import": ["protect.dll"], "sections_all": [".sforce3"], "version": "3.X"},
+        {"sections_all": [".ps4"], "single_ordinal_import": true, "version": "4.X-5.X"}
+      ]
+    },
+    {
+      "id": "vmprotect",
+      "name": "VMProtect",
+      "kind": "drm",
+      "tier": "info",
+      "why": "A code protector; it is a hint about how the executable was built.",
+      "source": "Detect It Easy db/PE/protector_VMProtect.2.sg @987f00d813 (compat-31)",
+      "rules": [
+        {"native": true, "numbered_last_section": true}
+      ]
+    },
+    {
+      "id": "arxan",
+      "name": "Arxan (GuardIT)",
+      "kind": "drm",
+      "tier": "info",
+      "why": "A code protector; it is a hint about how the executable was built.",
+      "source": "Detect It Easy db/PE/protector_Arxan.2.sg @987f00d813 (compat-31)",
+      "rules": [
+        {"native": true, "bits": 64, "ep": ["40 50 40 51 40 52 40 53 55 56 57 9c 48 83 ec 38 fc b8 01 00 00 00 b9 ff ff 00 00 e0 fe"], "version": "GuardIT ~2013"}
+      ]
+    },
+    {
+      "id": "battleye-binary",
+      "name": "BattlEye",
+      "kind": "anticheat",
+      "tier": "online-broken",
+      "why": "BattlEye's Linux support comes from Proton's own runtime, which macOS Wine does not have; only offline modes the developer ships can work.",
+      "source": "Detect It Easy db/PE/protection_BattlEye.5.sg @987f00d813 (compat-31, compat-21)",
+      "rules": [
+        {"sections_all": [".be0", ".be1"], "import_regex": "ntdll", "signed": true},
+        {"sections_all": [".be0", ".be1"], "import_function": ["CryptCATAdminAcquireContext"], "signed": true}
+      ]
+    }
+  ]
+}

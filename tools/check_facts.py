@@ -42,7 +42,12 @@ PY_TEXT_TOKENS = tuple(
 )
 
 
+VENDORED = ("data/rules/awacy-games.json", "data/rules/steamdb-rules.ini")
+
+
 def in_scope(rel: str) -> bool:
+    if rel in VENDORED:
+        return False
     return (
         rel.startswith(SCOPE_DIRS) or rel in SCOPE_FILES or re.fullmatch(r"docs/[^/]+\.md", rel) is not None
     )

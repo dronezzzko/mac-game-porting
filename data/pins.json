@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "homebrew": {
+    "version": "7.0.14",
+    "size": 155283700,
+    "sha256": "8d7adb3cf2cd26a6fcdc3b93570e7e1ce79e832d780a52e5ba672a303dbf3789",
+    "team_id": "927JGANW46",
+    "url": "https://github.com/Homebrew/brew/releases/download/7.0.14/Homebrew.pkg",
+    "immutable_release": true,
+    "facts": ["plat-12", "judge-03", "spike-09"]
+  },
+  "llvm_mingw": {
+    "version": "20261104",
+    "size": 125261696,
+    "sha256": "66cbd5178c4a71b0d473e68ede172f8eb7d15d023e67f39201d0a69e21f6bf3c",
+    "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/llvm-mingw-20261104-ucrt-macos-universal.tar.xz",
+    "top_dir": "llvm-mingw-20261104-ucrt-macos-universal",
+    "compiler": "bin/x86_64-w64-mingw32-clang",
+    "immutable_release": false,
+    "facts": ["tool-04", "devtools-16", "devtools-17", "judge-16"]
+  },
+  "media": {
+    "plugins_dir": "lib/gstreamer-1.0",
+    "required": ["libgstisomp4.dylib"],
+    "h264_any": ["libgstlibav.dylib", "libgstopenh264.dylib", "libgstapplemedia.dylib"],
+    "aac_any": ["libgstlibav.dylib", "libgstfaad.dylib", "libgstfdkaac.dylib"],
+    "facts": ["spike-37", "unity-39", "unity-41"]
+  },
+  "runtimes": [
+    {
+      "id": "winecx-gptk-4.8.3",
+      "default": true,
+      "wine_version": "wine-11.19",
+      "release": "frankea/winecx-gptk@runtime-v4.8.3",
+      "immutable_release": false,
+      "urls": [
+        "https://github.com/frankea/winecx-gptk/releases/download/runtime-v4.8.3/Libraries.tar.gz",
+        "https://github.com/frankea/Whisky/releases/download/v4.8.3/Libraries.tar.gz"
+      ],
+      "size": 479015992,
+      "sha256": "08ffabd7b7c352470faee2b1d51061b341316e401439ca805c5302acc2fb8818",
+      "extracted_bytes": 1422819328,
+      "layout": {"wine": "Libraries/Wine", "dxvk": "Libraries/DXVK", "dxmt": "Libraries/DXMT"},
+      "version_plist": "Libraries/WhiskyWineVersion.plist",
+      "gates": {
+        "ntdll_exports___wine_unix_call_dispatcher": true,
+        "winemac_exports__macdrv_functions": true,
+        "plist_gptkCapable": true,
+        "gstreamer_media": true
+      },
+      "lgpl_sources": [
+        "https://github.com/dappermint/winecx/tree/9f3f6447844add700bc0dde650e4f398fd5f69ab",
+        "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz"
+      ],
+      "verified": [
+        {
+          "date": "2026-11-18",
+          "macos": "27.3 (26C5035r)",
+          "hw": "Apple M6",
+          "gptk": "4.0b3-33039000000000-1",
+          "d3d11": "pass",
+          "d3d12": "pass",
+          "example_game": "renders; main menu not yet observed"
+        }
+      ],
+      "facts": ["rt-13", "rt-14", "judge-01", "gptk-46", "spike-19", "spike-21", "spike-30", "spike-33", "spike-41", "rel-22"]
+    },
+    {
+      "id": "winecx-gptk-4.8.1",
+      "default": false,
+      "wine_version": "wine-11.19",
+      "release": "dappermint/winecx-gptk@runtime-v4.8.1",
+      "immutable_release": false,
+      "urls": [
+        "https://github.com/dappermint/winecx-gptk/releases/download/runtime-v4.8.1/Libraries.tar.gz"
+      ],
+      "size": 458712088,
+      "sha256": "e8b23bafa4e41be6c8ad468581bc92b86758bfd13c6fb4091585a33a4ec257d7",
+      "layout": {"wine": "Libraries/Wine", "dxvk": "Libraries/DXVK", "dxmt": "Libraries/DXMT"},
+      "version_plist": "Libraries/WhiskyWineVersion.plist",
+      "gates": {
+        "ntdll_exports___wine_unix_call_dispatcher": true,
+        "winemac_exports__macdrv_functions": true,
+        "plist_gptkCapable": true,
+        "gstreamer_media": true
+      },
+      "lgpl_sources": [
+        "https://github.com/dappermint/winecx/tree/9f3f6447844add700bc0dde650e4f398fd5f69ab",
+        "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz"
+      ],
+      "verified": [],
+      "facts": ["rt-18", "judge-02", "unity-44"]
+    }
+  ]
+}

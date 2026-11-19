@@ -114,6 +114,10 @@ def downloads_dir(root: str) -> str:
     return _join(root, "cache", "downloads")
 
 
+def gptk_license_text(root: str, sha256: str) -> str:
+    return _join(root, "cache", f"gptk-license-{sha256}.txt")
+
+
 def launcher_cache(root: str, source_sha256: str) -> str:
     return _join(root, "cache", "launcher", source_sha256, "launcher")
 

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake id: -u prints FAKE_UID (default 501), -un prints FAKE_USER (default tester).
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log id "$@"
+case $* in
+-u) printf '%s\n' "${FAKE_UID:-501}" ;;
+-un) printf '%s\n' "${FAKE_USER:-tester}" ;;
+*) fake_unexpected id "$@" ;;
+esac

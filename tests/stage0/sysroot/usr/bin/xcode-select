@@ -1,0 +1,20 @@
+#!/bin/sh
+# Fake xcode-select: -p succeeds once the system root holds the Command Line Tools (spike-04's path), else
+# rc 2; --install records that Apple's dialog is open and exits FAKE_CLT_INSTALL_RC (default 0).
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log xcode-select "$@"
+case $* in
+-p)
+  if [ -d "$GAMEPORT_TEST_SYSROOT/Library/Developer/CommandLineTools/usr/bin" ]; then
+    printf '%s\n' /Library/Developer/CommandLineTools
+    exit 0
+  fi
+  exit 2
+  ;;
+--install)
+  : >"$FAKE_STATE/clt-dialog"
+  exit "${FAKE_CLT_INSTALL_RC:-0}"
+  ;;
+*) fake_unexpected xcode-select "$@" ;;
+esac

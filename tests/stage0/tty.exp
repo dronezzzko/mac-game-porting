@@ -1,0 +1,22 @@
+#!/usr/bin/expect -f
+# Runs the command in argv under a pseudo-terminal for tests/stage0/run.sh. When TTY_ANSWER is not empty, it
+# waits for setup's "type yes ...: " prompt and types the answer. Exits with the command's own exit status.
+set timeout 60
+set answer $env(TTY_ANSWER)
+spawn -noecho {*}$argv
+set finished 0
+if {$answer ne ""} {
+    expect {
+        -re {type yes[^\r\n]*: } { send -- "$answer\r" }
+        eof { set finished 1 }
+        timeout { puts "tty.exp: no prompt within $timeout s"; exit 97 }
+    }
+}
+if {!$finished} {
+    expect {
+        eof {}
+        timeout { puts "tty.exp: the command did not end within $timeout s"; exit 96 }
+    }
+}
+set status [wait]
+exit [lindex $status 3]

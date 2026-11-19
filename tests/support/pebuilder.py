@@ -1,9 +1,13 @@
-"""Synthetic PE32/PE32+ files for tests, written at test time (no binary is ever committed, DESIGN 2.3).
+"""Synthetic PE32/PE32+ files and Windows shortcuts for tests, written at test time (no binary is ever
+committed, DESIGN 2.3).
 
 build_pe() makes a loadable-looking image: DOS header and stub, COFF and optional headers, a .text
-section, and on request an import table (.idata), an export table (.edata), a resource tree (.rsrc), a CLR
-header (.cormeta), extra sections, and overlay bytes after the last section. build_mz() makes DOS-only or
-16-bit (NE) executables.
+section (its start is the entry point), and on request an import table (.idata), a delay-load table
+(.didat), an export table (.edata), a resource tree (.rsrc), a CLR header (.cormeta), extra sections
+(names over 8 characters go to a COFF string table, as MinGW writes them), overlay bytes after the last
+section, and a certificate table at the very end. build_mz() makes DOS-only or 16-bit (NE) executables.
+write_tree() writes a whole fixture folder. The resource payload and shortcut builders live in winfiles and
+are re-exported here.
 """
 
 from __future__ import annotations
@@ -12,6 +16,14 @@ import os
 import struct
 from collections.abc import Iterable, Mapping
 from typing import Any, Callable, Union
+
+from tests.support.winfiles import build_lnk, icon_resources, version_resource, version_resources
+
+__all__ = [
+    "RT_GROUP_ICON", "RT_ICON", "RT_MANIFEST", "RT_RCDATA", "RT_STRING", "RT_VERSION", "build_lnk",
+    "build_mz", "build_pe", "icon_resources", "version_resource", "version_resources", "write_bytes",
+    "write_pe", "write_tree",
+]  # fmt: skip
 
 MACHINES = {"i386": 0x014C, "amd64": 0x8664, "arm64": 0xAA64}
 SUBSYSTEMS = {"native": 1, "gui": 2, "console": 3, "efi": 10}
@@ -27,6 +39,7 @@ DEFAULT_IMPORT = "Entry"
 
 ResourceKey = Union[int, str]
 Builder = Callable[[int], "tuple[bytes, dict[int, tuple[int, int]]]"]
+ImportSpec = Union[Mapping[str, "list[str | int]"], Iterable[str], None]
 
 
 def _align(value: int, to: int) -> int:
@@ -43,7 +56,41 @@ def _dos_header(pe_offset: int) -> bytearray:
     return header
 
 
-def _imports(imports: Mapping[str, list[str]], plus: bool) -> Builder:
+def _as_mapping(spec: ImportSpec) -> dict[str, list[str | int]]:
+    if spec is None:
+        return {}
+    if isinstance(spec, Mapping):
+        return {dll: list(funcs) for dll, funcs in spec.items()}
+    return {name: [DEFAULT_IMPORT] for name in spec}
+
+
+def _names_blob(dlls: list[tuple[str, list[str | int]]], cursor: int) -> tuple[bytearray, list, list]:
+    """Hint/name entries and DLL names placed from offset `cursor`: (blob, per-DLL entry offsets, names)."""
+    blob, hints, names = bytearray(), [], []
+    for _, funcs in dlls:
+        offsets = []
+        for func in funcs:
+            if isinstance(func, int):
+                offsets.append(None)
+                continue
+            entry = b"\0\0" + func.encode("ascii") + b"\0"
+            entry += b"\0" * (len(entry) % 2)
+            offsets.append(cursor + len(blob))
+            blob += entry
+        hints.append(offsets)
+    for dll, _ in dlls:
+        names.append(cursor + len(blob))
+        blob += dll.encode("ascii") + b"\0"
+    return blob, hints, names
+
+
+def _thunk(func: str | int, offset: int | None, rva: int, plus: bool) -> int:
+    if isinstance(func, int):
+        return func | (1 << 63 if plus else 1 << 31)
+    return rva + (offset or 0)
+
+
+def _imports(imports: Mapping[str, list[str | int]], plus: bool) -> Builder:
     thunk, fmt = (8, "<Q") if plus else (4, "<I")
     dlls = list(imports.items())
 
@@ -51,27 +98,14 @@ def _imports(imports: Mapping[str, list[str]], plus: bool) -> Builder:
         descriptors = 20 * (len(dlls) + 1)
         lookup = sum((len(funcs) + 1) * thunk for _, funcs in dlls)
         cursor = descriptors + 2 * lookup
-        hints: list[list[int]] = []
-        blob = bytearray()
-        for _, funcs in dlls:
-            offsets = []
-            for func in funcs:
-                entry = b"\0\0" + func.encode("ascii") + b"\0"
-                entry += b"\0" * (len(entry) % 2)
-                offsets.append(cursor + len(blob))
-                blob += entry
-            hints.append(offsets)
-        names = []
-        for dll, _ in dlls:
-            names.append(cursor + len(blob))
-            blob += dll.encode("ascii") + b"\0"
+        blob, hints, names = _names_blob(dlls, cursor)
         buf = bytearray(cursor) + blob
         ilt, iat = descriptors, descriptors + lookup
         for index, (_, funcs) in enumerate(dlls):
             struct.pack_into("<IIIII", buf, 20 * index, rva + ilt, 0, 0, rva + names[index], rva + iat)
-            for slot, offset in enumerate(hints[index]):
-                struct.pack_into(fmt, buf, ilt + slot * thunk, rva + offset)
-                struct.pack_into(fmt, buf, iat + slot * thunk, rva + offset)
+            for slot, (func, offset) in enumerate(zip(funcs, hints[index])):
+                struct.pack_into(fmt, buf, ilt + slot * thunk, _thunk(func, offset, rva, plus))
+                struct.pack_into(fmt, buf, iat + slot * thunk, _thunk(func, offset, rva, plus))
             ilt += (len(funcs) + 1) * thunk
             iat += (len(funcs) + 1) * thunk
         return bytes(buf), {1: (rva, descriptors), 12: (rva + descriptors + lookup, lookup)}
@@ -79,29 +113,76 @@ def _imports(imports: Mapping[str, list[str]], plus: bool) -> Builder:
     return build
 
 
-def _exports(dll_name: str, names: Iterable[str]) -> Builder:
-    """Every export points at the start of .text, which is always the first section (RVA 0x1000)."""
-    ordered = sorted(names)
+def _delay_imports(imports: Mapping[str, list[str | int]], plus: bool, va_base: int = 0) -> Builder:
+    """RVA-based delay-load descriptors (Attributes = 1), as current linkers write them; with va_base, the
+    old VA-based form (Attributes = 0, every address an image-base VA)."""
+    thunk, fmt = (8, "<Q") if plus else (4, "<I")
+    dlls = list(imports.items())
+
+    def build(rva: int) -> tuple[bytes, dict[int, tuple[int, int]]]:
+        descriptors = 32 * (len(dlls) + 1)
+        lookup = sum((len(funcs) + 1) * thunk for _, funcs in dlls)
+        handles = 8 * len(dlls)
+        cursor = descriptors + 2 * lookup + handles
+        blob, hints, names = _names_blob(dlls, cursor)
+        buf = bytearray(cursor) + blob
+        names_at, iat = descriptors, descriptors + lookup
+        for index, (_, funcs) in enumerate(dlls):
+            handle = descriptors + 2 * lookup + 8 * index
+            at = va_base + rva
+            fields = (0 if va_base else 1, at + names[index], at + handle, at + iat, at + names_at, 0, 0, 0)
+            struct.pack_into("<IIIIIIII", buf, 32 * index, *fields)
+            for slot, (func, offset) in enumerate(zip(funcs, hints[index])):
+                struct.pack_into(fmt, buf, names_at + slot * thunk, _thunk(func, offset, at, plus))
+            names_at += (len(funcs) + 1) * thunk
+            iat += (len(funcs) + 1) * thunk
+        return bytes(buf), {13: (rva, descriptors)}
+
+    return build
+
+
+def _exports(
+    dll_name: str, names: Iterable[str], values: Mapping[str, bytes], strings: Mapping[str, str], base: int,
+    plus: bool,
+) -> Builder:  # fmt: skip
+    """Exports point at the start of .text (RVA 0x1000), except names in `values` (raw data) and `strings`
+    (a pointer to a NUL-terminated string), whose data follows the export directory."""
+    ordered = sorted(set(names) | set(values) | set(strings))
 
     def build(rva: int) -> tuple[bytes, dict[int, tuple[int, int]]]:
         count = len(ordered)
         functions, pointers, ordinals = 40, 40 + 4 * count, 40 + 8 * count
-        strings = bytearray(dll_name.encode("ascii") + b"\0")
+        text = bytearray(dll_name.encode("ascii") + b"\0")
         start = ordinals + 2 * count
         offsets = []
         for name in ordered:
-            offsets.append(start + len(strings))
-            strings += name.encode("ascii") + b"\0"
-        buf = bytearray(start) + strings
+            offsets.append(start + len(text))
+            text += name.encode("ascii") + b"\0"
+        buf = bytearray(start) + text
+        directory_size = len(buf)
+        buf += b"\0" * (_align(len(buf), 8) - len(buf))
+        targets = {}
+        for name in ordered:
+            if name in values:
+                targets[name] = rva + len(buf)
+                buf += values[name] + b"\0" * (_align(len(values[name]), 8) - len(values[name]))
+            elif name in strings:
+                pointer_at = len(buf)
+                buf += b"\0" * 8
+                string_at = len(buf)
+                buf += strings[name].encode("latin-1") + b"\0"
+                buf += b"\0" * (_align(len(buf), 8) - len(buf))
+                struct.pack_into("<Q" if plus else "<I", buf, pointer_at, base + rva + string_at)
+                targets[name] = rva + pointer_at
         struct.pack_into(
             "<IIHHIIIIIII", buf, 0, 0, 0, 0, 0, rva + start, 1, count, count,
             rva + functions, rva + pointers, rva + ordinals,
         )  # fmt: skip
-        for index in range(count):
-            struct.pack_into("<I", buf, functions + 4 * index, SECTION_ALIGN)
+        for index, name in enumerate(ordered):
+            struct.pack_into("<I", buf, functions + 4 * index, targets.get(name, SECTION_ALIGN))
             struct.pack_into("<I", buf, pointers + 4 * index, rva + offsets[index])
             struct.pack_into("<H", buf, ordinals + 2 * index, index)
-        return bytes(buf), {0: (rva, len(buf))}
+        return bytes(buf), {0: (rva, directory_size)}
 
     return build
 
@@ -164,9 +245,34 @@ def _resources(resources: Iterable[tuple[ResourceKey, ResourceKey, int, bytes]])
     return build
 
 
-def _clr(rva: int) -> tuple[bytes, dict[int, tuple[int, int]]]:
-    header = struct.pack("<IHH8sII48s", 72, 2, 5, b"", 1, 0, b"")
-    return header, {14: (rva, len(header))}
+def _clr(version: str | None) -> Builder:
+    def build(rva: int) -> tuple[bytes, dict[int, tuple[int, int]]]:
+        metadata = b""
+        if version is not None:
+            text = version.encode("latin-1") + b"\0"
+            text += b"\0" * (_align(len(text), 4) - len(text))
+            metadata = struct.pack("<IHHII", 0x424A5342, 1, 1, 0, len(text)) + text
+        md_rva = rva + 72 if metadata else 0
+        header = struct.pack("<IHHIII52s", 72, 2, 5, md_rva, len(metadata), 1, b"")
+        return header + metadata, {14: (rva, 72)}
+
+    return build
+
+
+def _section_names(names: list[str]) -> tuple[list[bytes], bytes]:
+    """8-byte section names, with longer ones as "/<offset>" into a COFF string table (compat-58)."""
+    table, encoded = bytearray(4), []
+    for name in names:
+        raw = name.encode("ascii")
+        if len(raw) <= 8:
+            encoded.append(raw)
+            continue
+        encoded.append(f"/{len(table)}".encode("ascii"))
+        table += raw + b"\0"
+    if len(table) == 4:
+        return encoded, b""
+    struct.pack_into("<I", table, 0, len(table))
+    return encoded, bytes(table)
 
 
 def build_pe(
@@ -175,29 +281,41 @@ def build_pe(
     subsystem: str = "gui",
     dll: bool = False,
     pe32plus: bool | None = None,
-    imports: Mapping[str, list[str]] | Iterable[str] | None = None,
+    imports: ImportSpec = None,
+    delay_imports: ImportSpec = None,
+    delay_va: bool = False,
     exports: Iterable[str] | None = None,
+    export_values: Mapping[str, bytes] | None = None,
+    export_strings: Mapping[str, str] | None = None,
     dll_name: str = "synthetic.dll",
     resources: Iterable[tuple[ResourceKey, ResourceKey, int, bytes]] | None = None,
     sections: Iterable[tuple[str, bytes, int]] = (),
     clr: bool = False,
+    clr_version: str | None = None,
     overlay: bytes = b"",
+    certificate: bytes = b"",
+    code: bytes | None = None,
     timestamp: int = 0,
 ) -> bytes:
-    """A PE image. imports: {dll: [function, ...]} or DLL names (each importing one function). resources:
-    (type, name, language, data) with int or str type/name. sections: extra (name, data, characteristics)."""
+    """A PE image. imports and delay_imports: {dll: [function name or ordinal, ...]} or DLL names (each
+    importing one function). resources: (type, name, language, data) with int or str type/name. sections:
+    extra (name, data, characteristics). code: the .text bytes, which start at the entry point."""
     plus = machine != "i386" if pe32plus is None else pe32plus
-    if imports is not None and not isinstance(imports, Mapping):
-        imports = {name: [DEFAULT_IMPORT] for name in imports}
-    layout: list[tuple[str, Builder | bytes, int]] = [(".text", b"\xc3" * 16, CODE)]
+    base = (0x180000000 if dll else 0x140000000) if plus else (0x10000000 if dll else 0x400000)
+    layout: list[tuple[str, Builder | bytes, int]] = [(".text", code or b"\xc3" * 16, CODE)]
     if imports:
-        layout.append((".idata", _imports(imports, plus), DATA))
-    if exports:
-        layout.append((".edata", _exports(dll_name, exports), RDATA))
+        layout.append((".idata", _imports(_as_mapping(imports), plus), DATA))
+    if delay_imports:
+        layout.append(
+            (".didat", _delay_imports(_as_mapping(delay_imports), plus, base if delay_va else 0), DATA)
+        )
+    if exports or export_values or export_strings:
+        build = _exports(dll_name, exports or (), export_values or {}, export_strings or {}, base, plus)
+        layout.append((".edata", build, RDATA))
     if resources:
         layout.append((".rsrc", _resources(resources), RDATA))
     if clr:
-        layout.append((".cormeta", _clr, RDATA))
+        layout.append((".cormeta", _clr(clr_version), RDATA))
     layout += list(sections)
     opt_size = 240 if plus else 224
     headers = _align(PE_OFFSET + 24 + opt_size + 40 * len(layout), FILE_ALIGN)
@@ -212,10 +330,14 @@ def build_pe(
         body, dirs = (item, {}) if isinstance(item, bytes) else item(rva)
         bodies.append(body)
         directories.update(dirs)
+    names, strings = _section_names([name for name, _, _ in layout])
+    end_of_sections = raws[-1] + _align(sizes[-1], FILE_ALIGN)
+    cert_at = _align(end_of_sections + len(strings) + len(overlay), 8)
+    if certificate:
+        directories[4] = (cert_at, len(certificate))
     image_size = _align(rvas[-1] + max(sizes[-1], 1), SECTION_ALIGN)
     code_size = sum(_align(s, FILE_ALIGN) for (_, _, f), s in zip(layout, sizes) if f & 0x20)
     data_size = sum(_align(s, FILE_ALIGN) for (_, _, f), s in zip(layout, sizes) if not f & 0x20)
-    base = (0x180000000 if dll else 0x140000000) if plus else (0x10000000 if dll else 0x400000)
     dll_flags = 0x8160 if plus else 0x8140
     if plus:
         optional = struct.pack(
@@ -231,17 +353,22 @@ def build_pe(
         )  # fmt: skip
     optional += b"".join(struct.pack("<II", *directories.get(i, (0, 0))) for i in range(16))
     characteristics = (0x0022 if plus else 0x0102) | (0x2000 if dll else 0)
-    coff = struct.pack("<HHIIIHH", MACHINES[machine], len(layout), timestamp, 0, 0, opt_size, characteristics)
+    symtab = end_of_sections if strings else 0
+    coff = struct.pack(
+        "<HHIIIHH", MACHINES[machine], len(layout), timestamp, symtab, 0, opt_size, characteristics
+    )
     table = b"".join(
-        struct.pack("<8sIIIIIIHHI", name.encode("ascii")[:8], max(size, 1), rva, _align(size, FILE_ALIGN),
-                    raw, 0, 0, 0, 0, flags)
-        for (name, _, flags), size, rva, raw in zip(layout, sizes, rvas, raws)
-    )  # fmt: skip
+        struct.pack("<8sIIIIIIHHI", name, max(size, 1), rva, _align(size, FILE_ALIGN), raw, 0, 0, 0, 0, flags)
+        for name, (_, _, flags), size, rva, raw in zip(names, layout, sizes, rvas, raws)
+    )
     image = _dos_header(PE_OFFSET) + b"PE\0\0" + coff + optional + table
     image += b"\0" * (headers - len(image))
     for body in bodies:
         image += body + b"\0" * (_align(len(body), FILE_ALIGN) - len(body))
-    return bytes(image) + overlay
+    image += strings + overlay
+    if certificate:
+        image += b"\0" * (cert_at - len(image)) + certificate
+    return bytes(image)
 
 
 def build_mz(kind: str = "dos") -> bytes:
@@ -267,3 +394,17 @@ def write_bytes(path: str, data: bytes) -> str:
     with open(path, "wb") as handle:
         handle.write(data)
     return path
+
+
+def write_tree(folder: str, files: Mapping[str, bytes | Mapping[str, Any] | None]) -> str:
+    """Create folder with files: {relative path: bytes, build_pe() options, or None for a folder}."""
+    os.makedirs(folder, exist_ok=True)
+    for rel, content in files.items():
+        path = os.path.join(folder, *rel.split("/"))
+        if content is None:
+            os.makedirs(path, exist_ok=True)
+        elif isinstance(content, Mapping):
+            write_pe(path, **content)
+        else:
+            write_bytes(path, content)
+    return folder

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Fake plutil: the real /usr/bin/plutil, except that a last argument naming data/pins.json reads FAKE_PINS.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log plutil "$@"
+argc=$#
+index=0
+for arg in "$@"; do
+  index=$((index + 1))
+  if [ "$index" -eq "$argc" ] && [ -n "${FAKE_PINS:-}" ]; then
+    case $arg in
+    */data/pins.json) arg=$FAKE_PINS ;;
+    esac
+  fi
+  set -- "$@" "$arg"
+done
+shift "$argc"
+exec /usr/bin/plutil "$@"

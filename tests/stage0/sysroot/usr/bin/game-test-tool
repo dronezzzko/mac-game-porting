@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fake game-test-tool (present on macOS betas only, plat-20): `status` prints what the target Mac printed.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log game-test-tool "$@"
+case $* in
+status) printf 'Configured: disabled\nActive:     Game Test Mode inactive\n' ;;
+*) fake_unexpected game-test-tool "$@" ;;
+esac

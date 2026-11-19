@@ -13,6 +13,7 @@ import subprocess
 import sys
 import types
 import unittest
+from unittest import mock
 
 from tests.support.fakehost import host_factory
 from tests.support.tmproots import make_roots, tree_snapshot
@@ -250,12 +251,13 @@ class MainTest(unittest.TestCase):
         self.assertTrue(err.rstrip().endswith("docs: README.md#exit-2"))
 
     def test_missing_handler_is_internal_with_a_clear_message(self) -> None:
-        sys.modules.pop("gameport.inspect_cmd", None)
-        code, out, _ = self.run_cli("--json", "inspect", "--", "/nonexistent")
+        missing = "gameport.no_such_handler_module:run"
+        with mock.patch.object(cli, "target_for", return_value=missing):
+            code, out, _ = self.run_cli("--json", "inspect", "--", "/nonexistent")
         env = self.envelope(out)
         self.assertEqual((code, env["name"]), (1, "INTERNAL"))
         self.assertIn("not built yet", env["message"])
-        self.assertEqual(env["data"]["handler"], "gameport.inspect_cmd:run")
+        self.assertEqual(env["data"]["handler"], missing)
         FakeModule(self, "gameport.doctor")
         code, out, _ = self.run_cli("--json", "doctor")
         self.assertIn("has no run()", self.envelope(out)["message"])

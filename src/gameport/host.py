@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from gameport import procs
 from gameport.errors import GameportError
 from gameport.log import redact
 
@@ -214,16 +215,8 @@ class Host:
         write guard before the command starts. A timeout kills the process (rc -9, timed_out); a missing
         program gives rc 127.
         """
-        if isinstance(argv, (str, bytes)) or not argv:
-            raise TypeError("argv must be a non-empty list of strings; shell strings are never run")
-        argv = [os.fspath(a) for a in argv]
-        if not all(isinstance(a, str) for a in argv):
-            raise TypeError(f"argv items must be strings: {argv!r}")
-        if env is None or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
-            raise TypeError("env must be an explicit dict of strings; nothing is inherited")
+        argv = self._prepare(argv, env)
         targets = [self.guard(path) for path in writes]
-        if self.sysroot and argv[0].startswith("/"):
-            argv[0] = self.sysroot + argv[0]
         if self.dry_run and mutates:
             self._plan("run", argv=argv, cwd=cwd, writes=targets or None)
             return RunResult(argv, 0, dry_run=True)
@@ -240,6 +233,57 @@ class Host:
                 name, f"{os.path.basename(argv[0])} failed (rc {rc})", evidence=result.evidence()
             )
         return result
+
+    def _prepare(self, argv: Sequence[Any], env: Mapping[str, str]) -> list[str]:
+        if isinstance(argv, (str, bytes)) or not argv:
+            raise TypeError("argv must be a non-empty list of strings; shell strings are never run")
+        argv = [os.fspath(a) for a in argv]
+        if not all(isinstance(a, str) for a in argv):
+            raise TypeError(f"argv items must be strings: {argv!r}")
+        if env is None or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+            raise TypeError("env must be an explicit dict of strings; nothing is inherited")
+        if self.sysroot and argv[0].startswith("/"):
+            argv[0] = self.sysroot + argv[0]
+        return argv
+
+    def spawn(
+        self,
+        argv: Sequence[Any],
+        env: Mapping[str, str],
+        cwd: str | None = None,
+        *,
+        stdout_path: str | None = None,
+        stderr_path: str | None = None,
+        writes: Iterable[str] = (),
+    ) -> procs.HostProcess:
+        """Start argv without waiting for it (a game, a windowed installer, a store client).
+
+        argv and env follow run(). stdout_path and stderr_path are log files, appended to and guarded like
+        every write; `writes` names other paths the program will change. The process gets its own session,
+        so a Ctrl-C in the terminal does not reach it. In dry-run mode nothing starts; the handle reports 0.
+        """
+        argv = self._prepare(argv, env)
+        logs = [self.guard(path) for path in (stdout_path, stderr_path) if path is not None]
+        targets = [self.guard(path) for path in writes]
+        if self.dry_run:
+            self._plan("spawn", argv=argv, cwd=cwd, writes=(logs + targets) or None)
+            return procs.HostProcess(argv, procs.FinishedProcess(0, "dry run"), [])
+        shown = " ".join(json.dumps(a, ensure_ascii=False) for a in argv)
+        self._log(f"spawn {shown}" + (f" cwd={json.dumps(cwd, ensure_ascii=False)}" if cwd else ""))
+        process = self._popen(argv, dict(env), cwd, stdout_path, stderr_path)
+        self._log(f"spawned pid={process.pid}" if process.pid else f"spawn failed rc={process.returncode}")
+        return process
+
+    def _popen(
+        self,
+        argv: list[str],
+        env: dict[str, str],
+        cwd: str | None,
+        stdout_path: str | None,
+        stderr_path: str | None,
+    ) -> procs.HostProcess:
+        """The one non-blocking subprocess call; FakeHost replaces it."""
+        return procs.start(argv, env, cwd, stdout_path, stderr_path)
 
     def _spawn(
         self,

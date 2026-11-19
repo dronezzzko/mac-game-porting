@@ -146,7 +146,23 @@ class Journal:
         if step is not None:
             record["step"] = step
         record.update(details)
-        self.host.append_text(self.path, json.dumps(record, ensure_ascii=False) + "\n")
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        intact = self._without_torn_tail()
+        if intact is None:
+            self.host.append_text(self.path, line)
+        else:
+            self.host.write_text(self.path, intact + line)
+
+    def _without_torn_tail(self) -> str | None:
+        """The journal without a torn last line (a crash mid-write), or None when there is nothing to drop."""
+        try:
+            with open(self.path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except FileNotFoundError:
+            return None
+        if not text or text.endswith("\n"):
+            return None
+        return text[: text.rfind("\n") + 1]
 
     def note(self, event: str, step: str | None = None, **details: Any) -> None:
         """write() on an error path: a journal that cannot be written must not hide the original error."""

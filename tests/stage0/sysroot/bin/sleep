@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake sleep: returns at once and counts the calls; with Apple's dialog open, the Command Line Tools appear after
+# FAKE_CLT_AFTER_SLEEPS calls.
+# shellcheck source=SCRIPTDIR/../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log sleep "$@"
+count=0
+if [ -f "$FAKE_STATE/sleeps" ]; then
+  read -r count <"$FAKE_STATE/sleeps"
+fi
+count=$((count + 1))
+printf '%s\n' "$count" >"$FAKE_STATE/sleeps"
+if [ -f "$FAKE_STATE/clt-dialog" ] && [ -n "${FAKE_CLT_AFTER_SLEEPS:-}" ] && [ "$count" -ge "$FAKE_CLT_AFTER_SLEEPS" ]; then
+  fake_install_clt
+fi

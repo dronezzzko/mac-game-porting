@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake true: the program arch -x86_64 starts.
+exit 0

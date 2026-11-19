@@ -1,0 +1,101 @@
+# Hands-on steps: exit codes 10-26
+
+A code from 10 to 26 means gameport stopped at a step only the user can do, or at an answer only the user can
+give. Nothing is lost: after the user acts, the same command (or the one named below) continues at the first
+unfinished step. Say what happened in plain words, give the one exact action, then ask with AskUserQuestion
+("Done, try again" or "Stop") before running the command again.
+
+Rules for these steps:
+- Commands for the user's Terminal run from the gameport folder, the repository whose `bin` folder holds the
+  gameport tool. Write its absolute path in single quotes, with each `'` in it written as `'\''`, for example
+  `cd '<gameport folder>' && ./setup`.
+- Claude never runs `./setup`, `sudo` or a licence prompt, never types or asks for a password, and never sees an
+  Apple Account, a store sign-in or a two-factor code.
+- A licence flag or a `--confirm` is passed only after the user, in this session, chose the explicit yes in an
+  AskUserQuestion that showed the licence scope and the path of its full text, or exactly what will be deleted.
+  A timeout, a dismissed question or an unclear answer is a no; then the user runs the command in Terminal.
+- Never suggest turning off Gatekeeper, SIP or any other macOS protection.
+
+## 10 NEEDS_ADMIN_PASSWORD
+A setup step (installing Rosetta 2 or Homebrew) needs the Mac's administrator password. The user runs
+`cd '<gameport folder>' && ./setup` in Terminal; it asks for the password once, in that Terminal window.
+
+## 11 NEEDS_CLT_DIALOG
+Apple's Command Line Tools are missing. They are installed only through Apple's own dialog, where the user reads
+and agrees to Apple's licence: click Install, then Agree, and wait for it to finish (if the dialog is not open,
+`./setup` opens it). Then the user runs `cd '<gameport folder>' && ./setup` again.
+
+## 12 NEEDS_ROSETTA_LICENSE
+Rosetta 2 is missing. Wine and D3DMetal are Intel (x86_64) code, so no game runs without it, and a macOS upgrade
+can remove it. Installing it needs the administrator password and Apple's Rosetta licence, both in Terminal: the
+user runs `cd '<gameport folder>' && ./setup` and types yes at its licence prompt, or types
+`./setup --agree-rosetta-license` there themselves.
+
+## 13 NEEDS_GPTK_IMAGE
+Apple's Game Porting Toolkit libraries (D3DMetal) are not imported, and no image was found. Apple's download needs
+the user's Apple Account sign-in, so no tool can fetch it. The user opens
+https://developer.apple.com/games/game-porting-toolkit/, signs in, clicks "Download the evaluation environment for
+Windows games", and leaves the `.dmg` in Downloads. Then it is imported: by the user in Terminal with
+`bin/gameport gptk import '<dmg>'` (which shows Apple's licence and asks), or with `/gameport-update <dmg>`. Until
+then a game still runs without D3DMetal, on DXVK for D3D10 and D3D11 or on Wine's vkd3d for D3D12, marked
+provisional.
+
+## 14 NEEDS_GPTK_LICENSE
+Apple's licence for this Game Porting Toolkit image has not been accepted, so nothing was copied. Only the user
+accepts it: in Terminal, `bin/gameport gptk import '<dmg>'` shows the licence and asks them to type accept; or a
+skill that offers it asks through AskUserQuestion after showing the licence scope and the path of the full text.
+
+## 15 NEEDS_GATEKEEPER_APPROVAL
+macOS Gatekeeper blocked a file gameport has to open, for example the optional CrossOver.app. The user opens it
+once from Finder; if macOS still blocks it, they go to System Settings > Privacy & Security and click Open Anyway.
+
+## 16 NEEDS_FILES_ACCESS
+macOS privacy protection denied access to Downloads, Desktop, Documents, or a removable or network volume. The
+user allows the app they run Claude Code or gameport in (for example Terminal) under System Settings > Privacy &
+Security > Files & Folders, or moves the game or image to another folder and gives its new path.
+
+## 17 NEEDS_SCREEN_RECORDING
+A screenshot was asked for, but the app gameport runs in has no Screen Recording permission. The user grants it
+under System Settings > Privacy & Security > Screen & System Audio Recording.
+
+## 18 NEEDS_STORE_SIGN_IN
+Steam's sign-in window is open. The user signs in there, in Steam's own window. Then
+`bin/gameport store steam status` reports the state.
+
+## 19 NEEDS_INSTALLER_WINDOW
+The game's installer is open in its own window on the Mac; that is where the user sees and accepts the vendor's
+licence. The user finishes it there, then the port continues with `gameport port --resume <id>`. When a silent
+install stalled on a dialog, the result lists the window titles to look for.
+
+## 20 NEEDS_CONFIRMATION
+A destructive action needs the user's own confirmation: deleting a game and its bottle (its saved games are
+inside), removing a GPTK build or a runtime, or uninstalling. The user runs the command in Terminal and types the
+confirmation word there; or, only after the explicit yes described above, the skill adds `--confirm <id>`.
+
+## 21 NEEDS_PATH
+No game path was given. The user drags the game's folder or installer from Finder into the window, or pastes its
+full path. Never search for it or suggest a folder.
+
+## 22 NEEDS_CHOICE
+Several candidates fit: main executables, GPTK images, or readings of a typed path. Offer the result's `choices`
+through AskUserQuestion (up to four as options, best first; the rest by name through Other), then run the command
+again with the chosen one: `--exe '<relpath>'` for a main executable, or the chosen exact path.
+
+## 23 NEEDS_VISUAL_CHECK
+The automatic checks passed (the window is up, and on D3DMetal both proof signals were seen), and only a person
+can tell whether the main menu is on screen. Ask what the user sees, then record it with
+`gameport game confirm <id> --main-menu yes` or `gameport game confirm <id> --main-menu no`.
+
+## 24 NEEDS_OPT_IN
+Either the folder is inside another Wine prefix, bottle or Steam library, or a file fix was asked for on a game
+that runs in place. In the first case, with the user's yes, run again with `--allow-foreign-source`: gameport
+still only copies from there and never writes to it. In the second case, offer to port the game again as a copy.
+
+## 25 NEEDS_INSTALLER_EULA
+A silent install needs the user's acceptance of the installer's own licence, and gameport has no copy of that
+text before the installer runs. Use the installer's own window, the default. A user who wants silent mode types
+`--silent --accept-installer-eula` in Terminal themselves.
+
+## 26 NEEDS_GUI_SESSION
+This step needs the Mac's logged-in desktop: Apple's dialog, a launcher or a game window cannot open over SSH.
+The user runs it on the Mac itself, in Terminal or Claude Code there.

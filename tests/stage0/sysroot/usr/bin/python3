@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake /usr/bin/python3, the xcode-select shim (plat-13): stage 0 must never call it. Its text is min-08's.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log shim-python3 "$@"
+printf 'xcrun: error: missing DEVELOPER_DIR path: /nonexistent\n' >&2
+exit 1

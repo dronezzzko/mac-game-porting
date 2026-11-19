@@ -1,0 +1,65 @@
+# Side by side: proving, switching, rolling back and removing
+
+Runtimes, GPTK builds and engines live side by side in their own folders, any number at once. An engine is one
+runtime plus one GPTK build, named `<runtime-id>+<gptk-id>`, or `<runtime-id>+none` without GPTK. A new build or
+runtime changes nothing for existing games: each bottle keeps its own engine pin until it is moved. Commands here
+are short forms: run each as the skill's CLI path with `--json --non-interactive`.
+
+## See what exists
+
+`gameport gptk list` and `gameport runtime list` show each version, its source and build, its self-test result,
+and the games that use it. `runtime list` also shows pinned runtimes that are not installed yet.
+
+## Prove an engine before using it
+
+```
+gameport selftest all --engine <engine-id> --require-d3dmetal --json --non-interactive
+```
+
+It runs the D3D11 and D3D12 test programs and the media test in a throwaway bottle. On a GPTK engine,
+`--require-d3dmetal` demands both proof signals: the adapter D3DMetal reports ("AMD Compatibility Mode" for
+4.0b3) and D3DMetal's library loaded in the test process. On a `+none` engine, leave `--require-d3dmetal` out.
+85 means a test failed: read its log (`--keep-bottle` keeps the test bottle); the engine stays unproven and cannot
+become the default.
+
+## Switch one thing at a time
+
+| Scope | Command | Effect |
+|---|---|---|
+| The default for new games | `gameport gptk use <gptk-id>`, or `gameport runtime use <runtime-id>` | Assembles and self-tests the engine if needed, then changes only the default. Existing games keep their pins. |
+| One game | `gameport gptk use <gptk-id> --game <game-id>`, or `gameport runtime use <runtime-id> --game <game-id>` | Assembles the engine if needed, snapshots the game's prefix, then moves it. It runs no self-test. Refused with 92 while the game runs. |
+
+`gameport gptk use none` makes "no GPTK" the default (the fallback renderers). After moving a game, prove the
+engine it names with the self-test above unless `gptk list` or `runtime list` shows that engine's self-test
+passed; on 85, roll the game back (below). Then test it with
+`gameport game launch <game-id> --test --diagnose --json --non-interactive`, ask what the user sees, and keep it
+(`gameport game confirm <game-id> --main-menu yes`) or roll it back. Then the next game, or the default.
+
+## Roll back
+
+`gameport gptk rollback` and `gameport runtime rollback` re-apply the previous history entry for the default;
+`--game <game-id>` does it for one game, restoring the prefix snapshot when the Wine version differs. 96 means
+there is nothing earlier to go back to.
+
+## Remove an old version (only on an explicit request)
+
+`gptk remove <id>` and `runtime remove <id>` are refused with 94 while the default or any game uses that id, and
+they need the user's confirmation. Only when the user explicitly asked for a removal, ask with AskUserQuestion,
+header "Remove", naming exactly what is removed (a removed runtime can be downloaded again; a removed GPTK build
+needs its image again). Options, none marked as recommended: "Remove it", "In Terminal", "Not now". Only
+"Remove it" is a yes; a timeout, a dismissed question or other text is "Not now".
+- After "Remove it":
+
+  ```
+  gameport gptk remove <gptk-id> --confirm <gptk-id> --json --non-interactive
+  ```
+
+  or `gameport runtime remove <runtime-id> --confirm <runtime-id> --json --non-interactive`. Neither is
+  pre-approved: the user also approves the permission prompt.
+- After "In Terminal": give `cd '<gameport folder>' && bin/gameport gptk remove <gptk-id>` (or `runtime remove`);
+  it asks the user to type the id there.
+
+## Games still on a fallback
+
+After a GPTK import, `gptk import` and `doctor` list the games still on provisional fallback backends. Each one
+moves on its own, asked first: `gameport game set <game-id> engine=default`, then the test launch above.

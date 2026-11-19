@@ -169,6 +169,21 @@ class StepsTest(unittest.TestCase):
             run_steps(self.ctx, "op", self.steps())
         self.assertEqual(caught.exception.code, 90)
 
+    def test_writes_after_a_torn_tail_keep_the_journal_readable(self) -> None:
+        run_steps(self.ctx, "op", self.steps())
+        path = os.path.join(self.r.root, "state", "journal", "op.jsonl")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write('{"event": "begin", "st')
+        self.world.applied.clear()
+        run_steps(self.ctx, "op", self.steps())
+        run_steps(self.ctx, "op", self.steps())
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        self.assertTrue(lines)
+        for line in lines:
+            json.loads(line)
+        self.assertEqual(run_steps(self.ctx, "op", self.steps(), "check")["pending"], [])
+
     def test_bad_arguments(self) -> None:
         for kwargs in ({"mode": "fast"}, {"op_id": "../x"}):
             with self.assertRaises(ValueError):

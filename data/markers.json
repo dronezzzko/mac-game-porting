@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "about": "Inspection markers for gameport inspect (DESIGN 7.5, 8.1-8.5). Path patterns are Python regexes matched case-insensitively against paths relative to the game folder, with / separators and a trailing / on folders, as SteamDB's rules are matched (compat-10, compat-48). Tiers, from most to least severe: blocked, online-broken, per-title, needs-store, info (DESIGN 8.5; compat rec 3). No marker ever leads to a bypass (compat rec 4).",
+  "tiers": ["blocked", "online-broken", "per-title", "needs-store", "info"],
+  "steamdb_tiers": {
+    "AntiCheat.EA_AntiCheat": {"tier": "blocked", "label": "EA Javelin anti-cheat", "why": "EA Javelin runs in the Windows kernel; no Wine can load it, and EA's own anti-cheat titles are all Denied on Linux", "source": "compat-26, compat-50"},
+    "AntiCheat.Ricochet": {"tier": "blocked", "label": "RICOCHET anti-cheat", "why": "RICOCHET needs its Windows kernel driver to play, which no Wine can load", "source": "compat-26"},
+    "AntiCheat.EasyAntiCheat": {"tier": "online-broken", "label": "Easy Anti-Cheat", "why": "Easy Anti-Cheat under Wine needs a Linux client module the developer enables; macOS Wine has none, so online play fails and only offline modes the developer ships can work", "source": "compat-21, compat-23"},
+    "AntiCheat.BattlEye": {"tier": "online-broken", "label": "BattlEye", "why": "BattlEye's Linux support comes from Proton's own runtime, which macOS Wine does not have; only offline modes the developer ships can work", "source": "compat-21, compat-22"},
+    "AntiCheat.PunkBuster": {"tier": "online-broken", "label": "PunkBuster", "why": "WineHQ lists PunkBuster as not working (Wine bug 9685, WONTFIX); online play that needs it fails", "source": "compat-32"},
+    "AntiCheat.nProtect_GameGuard": {"tier": "per-title", "label": "nProtect GameGuard", "why": "GameGuard uses a kernel driver; most of its titles are Broken on Linux but some run, so it depends on the title", "source": "compat-27, compat-43"},
+    "AntiCheat.XIGNCODE3": {"tier": "per-title", "label": "XIGNCODE3", "why": "XIGNCODE3 uses a kernel driver; most of its titles are Broken on Linux but some run, so it depends on the title", "source": "compat-27, compat-43"},
+    "AntiCheat.AntiCheatExpert": {"tier": "per-title", "label": "Anti-Cheat Expert (ACE)", "why": "how it behaves under Wine depends on the title", "source": "compat-11; compat rec 3"},
+    "AntiCheat.NetEase_AntiCheatExperts": {"tier": "per-title", "label": "NetEase anti-cheat", "why": "how it behaves under Wine depends on the title", "source": "compat-11; compat rec 3"},
+    "AntiCheat.NetEase_Yidun": {"tier": "per-title", "label": "NetEase Yidun", "why": "how it behaves under Wine depends on the title", "source": "compat-11; compat rec 3"},
+    "AntiCheat.*": {"tier": "per-title", "label": "", "why": "an anti-cheat whose behaviour under Wine is not recorded; it may stop online play or the game", "source": "compat-11, compat-22"},
+    "Launcher.*": {"tier": "needs-store", "label": "", "why": "the game ships a store launcher, which acts as its DRM, so the game needs that store's client in its bottle", "source": "compat-36, compat-54"}
+  },
+  "files": [
+    {"id": "eac-eos", "kind": "anticheat", "label": "Easy Anti-Cheat (Epic Online Services bootstrapper)", "all": ["(?:^|/)start_protected_game\\.exe$", "(?:^|/)EasyAntiCheat/"], "tier": "online-broken", "why": "the game starts through Easy Anti-Cheat's bootstrapper, which needs a client module macOS Wine cannot use; only offline modes the developer ships can work", "source": "compat-23, compat-24"},
+    {"id": "xigncode-driver", "kind": "anticheat", "label": "XIGNCODE3", "any": ["(?:^|/)xhunter1\\.sys$"], "tier": "per-title", "why": "XIGNCODE3's kernel driver; it depends on the title", "source": "compat-27, compat-43"},
+    {"id": "mhyprot", "kind": "anticheat", "label": "miHoYo Protect", "any": ["(?:^|/)mhyprot2\\.sys$"], "tier": "per-title", "why": "miHoYo's anti-cheat driver; AWACY lists some of its titles as Running on Linux, so it depends on the title", "source": "compat-27, compat-43"},
+    {"id": "steam-api", "kind": "store", "label": "Steamworks API (steam_api)", "any": ["(?:^|/)steam_api(?:64)?\\.dll$"], "tier": "needs-store", "why": "a Steamworks game may restart itself through the Steam client, so it may need Steam in its bottle", "unless": "gog-info", "tier_unless": "info", "why_unless": "a GOG build that also ships Steamworks DLLs; GOG builds ran without any Steam client", "source": "compat-33, unity-50; DESIGN 8.5"},
+    {"id": "ubisoft", "kind": "store", "label": "Ubisoft Connect", "any": ["(?:^|/)uplay_r1_loader(?:64)?\\.dll$", "(?:^|/)upc_r2_loader(?:64)?\\.dll$"], "tier": "needs-store", "why": "Ubisoft Connect is required to play games bought on the Ubisoft Store, and its offline mode ended in October 2025", "source": "compat-36; DESIGN 8.5 (upc_r2_loader: compat open question 6)"},
+    {"id": "ea-app", "kind": "store", "label": "EA app", "any": ["(?:^|/)__Installer/installerdata\\.xml$", "(?:^|/)Core/Activation(?:64)?\\.dll$"], "tier": "needs-store", "why": "the EA app is the DRM of EA's current games", "source": "compat-36"},
+    {"id": "battle-net", "kind": "store", "label": "Battle.net", "any": ["^\\.build\\.info$"], "tier": "needs-store", "why": "a .build.info file is written by the Battle.net agent, Blizzard's DRM", "source": "compat-36"},
+    {"id": "epic-store", "kind": "store", "label": "Epic Games Store", "any": ["^\\.egstore/"], "tier": "needs-store", "why": "an Epic Games Store install; the store's launcher passes the login arguments the game expects", "source": "compat-35"},
+    {"id": "gog-info", "kind": "store", "label": "GOG build", "any": ["(?:^|/)goggame-\\d+\\.info$"], "tier": "info", "why": "a GOG build, which is DRM-free; its info file names the main program", "source": "compat-34"},
+    {"id": "gog-galaxy", "kind": "store", "label": "GOG Galaxy SDK", "any": ["(?:^|/)Galaxy(?:64)?\\.dll$"], "tier": "info", "why": "GOG Galaxy is optional for single-player", "source": "compat-51"}
+  ],
+  "awacy": {
+    "about": "AreWeAntiCheatYet entries describe Linux (compat-02). A Denied entry matched by Steam id or Epic namespace blocks (compat-01, inference); a match by title only is a warning to confirm, except titles that use Riot Vanguard, which block on an exact title too (compat-25).",
+    "blocked_status": "Denied",
+    "blocked_anticheats": ["Vanguard"],
+    "source": "compat-01, compat-02, compat-25; DESIGN 8.5"
+  },
+  "redists": [
+    {"id": "directx", "label": "DirectX setup", "any": ["(?:^|/)DXSETUP\\.exe$", "(?:^|/)DirectX/", "(?:^|/)__Installer/directx/redist/"], "action": "never-run", "source": "compat-37, compat-60"},
+    {"id": "vcredist", "label": "Visual C++ redistributable", "any": ["(?:^|/)vc_redist[^/]*\\.exe$"], "action": "run-if-needed", "source": "compat-37, min-13; DESIGN 7.5"},
+    {"id": "ue-prereq", "label": "Unreal prerequisites installer", "any": ["(?:^|/)UE\\d?PrereqSetup_x64\\.exe$"], "action": "skip", "source": "compat-57"},
+    {"id": "bundle", "label": "bundled redistributables folder", "any": ["(?:^|/)_CommonRedist/", "(?:^|/)__redist/"], "action": "folder", "source": "compat-38"}
+  ],
+  "redist_folders": ["_CommonRedist", "__redist", "DirectX", "__Installer"],
+  "redist_folders_source": "compat-38, compat-60",
+  "installers": [
+    {
+      "type": "inno",
+      "label": "Inno Setup",
+      "evidence": [
+        {"kind": "bytes_at", "offset": 48, "text": "Inno", "label": "the setup loader magic \"Inno\" at offset 0x30"},
+        {"kind": "resource", "type": 10, "name": 11111, "label": "the setup loader resource (RCDATA 11111)"},
+        {"kind": "overlay_contains", "text": "Inno Setup Setup Data (", "label": "the \"Inno Setup Setup Data (\" header"}
+      ],
+      "source": "min-15, compat-34; innoextract src/loader/offsets.cpp and src/loader/exereader.hpp @d8d4d57fb3"
+    },
+    {
+      "type": "nsis",
+      "label": "NSIS",
+      "evidence": [
+        {"kind": "manifest_contains", "text": "Nullsoft Install System", "label": "\"Nullsoft Install System\" in the manifest"},
+        {"kind": "overlay_contains", "text": "NullsoftInst", "label": "the NullsoftInst marker"}
+      ],
+      "source": "min-16, stores-06"
+    },
+    {
+      "type": "msi",
+      "label": "Windows Installer package",
+      "evidence": [{"kind": "file_magic", "hex": "d0cf11e0", "extension": ".msi", "label": "an OLE compound file named .msi"}],
+      "source": "DESIGN 7.5 (inference: the standard OLE compound-file signature)"
+    }
+  ],
+  "installer_names": ["setup*", "*setup", "install*", "*installer*"],
+  "installer_search_bytes": 16777216,
+  "installer_parts_max": 99,
+  "metadata": {
+    "gog_info": "(?:^|/)goggame-\\d+\\.info$",
+    "eos_settings": "(?:^|/)EasyAntiCheat/Settings\\.json$",
+    "egstore": "^\\.egstore/[^/]+\\.mancpn$",
+    "steam_appid": "(?:^|/)steam_appid\\.txt$",
+    "shortcut": "\\.lnk$",
+    "max_bytes": 262144,
+    "source": "compat-24, compat-34, compat-35; DESIGN 8.1 step 4"
+  },
+  "graphics": {
+    "apis": ["d3d8", "d3d9", "d3d10", "d3d10_1", "d3d11", "d3d12", "dxgi", "ddraw", "opengl32", "vulkan-1"],
+    "apis_source": "compat-39; DESIGN 8.3",
+    "agility_exports": ["D3D12SDKVersion", "D3D12SDKPath"],
+    "agility_source": "compat-17",
+    "hints": [
+      {"id": "agility-sdk-dll", "any": ["(?:^|/)D3D12/D3D12Core\\.dll$"], "label": "an app-local D3D12 Agility SDK (D3D12/D3D12Core.dll); how D3DMetal treats it is untested", "source": "compat-17, compat-53"},
+      {"id": "pix", "any": ["(?:^|/)WinPixEventRuntime\\.dll$"], "label": "the PIX event runtime (D3D12 tooling); Unity ships it only in Development Builds", "source": "compat-17"}
+    ]
+  },
+  "override_risk": {
+    "dlls": ["d3d8", "d3d9", "d3d10", "d3d10_1", "d3d10core", "d3d11", "d3d12", "dxgi"],
+    "microsoft_prefix": "Microsoft",
+    "dxvk_company": "DXVK",
+    "why": "the runtime loads a non-Microsoft DLL from the game folder before its own (native first), so a proxy such as DXVK or ReShade would replace D3DMetal unless overridden",
+    "source": "compat-18, compat-19, compat-42, compat-47; compat rec 6"
+  }
+}

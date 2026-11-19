@@ -1,0 +1,40 @@
+#!/bin/sh
+# Fake sudo: -n, -A and -v as man sudo describes them (plat-33). Credentials count as cached with
+# FAKE_SUDO_CACHED=1 or after a successful ask; asking succeeds at a terminal with FAKE_SUDO_PASSWORD=ok and
+# through -A with SUDO_ASKPASS set and FAKE_ASKPASS=ok. The command runs with FAKE_AS_ROOT=1.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log sudo "$@"
+non_interactive=
+askpass=
+validate=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  -n) non_interactive=1 ;;
+  -A) askpass=1 ;;
+  -v) validate=1 ;;
+  *) break ;;
+  esac
+  shift
+done
+if [ -z "${FAKE_SUDO_CACHED:-}" ] && [ ! -f "$FAKE_STATE/sudo-cached" ]; then
+  if [ -n "$askpass" ]; then
+    if [ -z "${SUDO_ASKPASS:-}" ] || [ "${FAKE_ASKPASS:-}" != ok ]; then
+      exit 1
+    fi
+  elif [ -n "$non_interactive" ]; then
+    printf 'sudo: a password is required\n' >&2
+    exit 1
+  elif [ "${FAKE_SUDO_PASSWORD:-}" != ok ]; then
+    exit 1
+  fi
+  : >"$FAKE_STATE/sudo-cached"
+fi
+if [ -n "$validate" ]; then
+  exit 0
+fi
+if [ "$#" -eq 0 ]; then
+  fake_unexpected sudo
+fi
+export FAKE_AS_ROOT=1
+exec "$@"

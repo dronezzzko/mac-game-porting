@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake sw_vers: FAKE_MACOS and FAKE_BUILD (defaults: the target Mac, spike-01).
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log sw_vers "$@"
+case $* in
+--productVersion | -productVersion) printf '%s\n' "${FAKE_MACOS:-27.3}" ;;
+--buildVersion | -buildVersion) printf '%s\n' "${FAKE_BUILD:-26C5035r}" ;;
+*) fake_unexpected sw_vers "$@" ;;
+esac

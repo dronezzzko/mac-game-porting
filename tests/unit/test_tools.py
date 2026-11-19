@@ -538,6 +538,13 @@ class CheckFactsTest(ToolTest):
         self.write("docs/research/notes.md", "https://example.com/unlisted WINEDEBUG\n")
         self.assert_clean("check_facts.py")
 
+    def test_only_the_two_verbatim_vendored_files_are_out_of_scope(self) -> None:
+        self.write("data/rules/awacy-games.json", '{"url": "https://example.com/vendored"}\n')
+        self.write("data/rules/steamdb-rules.ini", "Url = https://example.com/vendored-ini\n")
+        self.assert_clean("check_facts.py")
+        self.write("data/rules/protectors.json", '{"source": "https://example.com/ported"}\n')
+        self.assert_finds("check_facts.py", "protectors.json:1: [facts] URL https://example.com/ported")
+
     def test_missing_fact_log(self) -> None:
         (self.root / "docs/research/FACTS.md").unlink()
         self.assert_finds("check_facts.py", "docs/research/FACTS.md: [facts] cannot read the fact log")

@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(sudo *)",
+      "Bash(*xattr -d*)",
+      "Bash(*xattr -c*)",
+      "Bash(*spctl *)"
+    ]
+  }
+}

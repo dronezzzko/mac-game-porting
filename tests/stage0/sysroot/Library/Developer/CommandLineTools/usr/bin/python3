@@ -1,0 +1,26 @@
+#!/bin/sh
+# Fake Command Line Tools python3. `-I -B -c CODE` (the version check) exits FAKE_PYTHON_RC (default 0);
+# `-I -B .../src/gameport_main.py ARGS` stands in for the gameport CLI: it writes ARGS one per line to
+# FAKE_STATE/gameport.args, GAMEPORT_STAGE0_INSTALLED to FAKE_STATE/gameport.installed, and exits
+# FAKE_GAMEPORT_RC (default 0).
+# shellcheck source=SCRIPTDIR/../../../../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log clt-python3 "$@"
+if [ "${1-}" != -I ] || [ "${2-}" != -B ]; then
+  fake_unexpected clt-python3 "$@"
+fi
+shift 2
+case ${1-} in
+-c) exit "${FAKE_PYTHON_RC:-0}" ;;
+*/src/gameport_main.py)
+  shift
+  : >"$FAKE_STATE/gameport.args"
+  for arg in "$@"; do
+    printf '%s\n' "$arg" >>"$FAKE_STATE/gameport.args"
+  done
+  printf '%s\n' "${GAMEPORT_STAGE0_INSTALLED-unset}" >"$FAKE_STATE/gameport.installed"
+  fake_log gameport "$@"
+  exit "${FAKE_GAMEPORT_RC:-0}"
+  ;;
+*) fake_unexpected clt-python3 "$@" ;;
+esac

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "about": "Main-executable ranking for gameport inspect and port (DESIGN 8.2). Every candidate .exe gets the sum of the scores of the signals that hold for it. When the top score leads the next by less than `margin`, the choice is ambiguous: a terminal asks, a non-interactive run exits 22 with the candidates as choices. A name containing \"launcher\" is never demoted on its own. Name patterns are shell-style globs matched against the file name without .exe, case-insensitively.",
+  "margin": 15,
+  "signals": {
+    "gog_primary": {"score": 100, "about": "the primary play task of a GOG goggame-*.info file", "source": "compat-34"},
+    "eos_protected": {"score": 90, "about": "the protected executable named in EasyAntiCheat/Settings.json", "source": "compat-24"},
+    "engine_layout": {"score": 40, "about": "an engine layout rule of data/engines.json holds (a {stem}_Data folder beside it, Binaries/Win64/*-Win64-Shipping.exe, a .pck of the same name)", "source": "compat-14, compat-15, compat-16"},
+    "shortcut_target": {"score": 30, "about": "a shortcut (.lnk) in the folder points at it through its relative path", "source": "DESIGN 7.5 step 2 (shortcut targets name the main program)"},
+    "gui": {"score": 20, "about": "GUI subsystem", "source": "compat-39"},
+    "x86_64": {"score": 15, "about": "an x86-64 executable", "source": "compat-39"},
+    "graphics_import": {"score": 10, "about": "it imports a graphics API, or a DLL from its own folder that does", "source": "compat-39"},
+    "name_like_folder": {"score": 10, "about": "its ProductName or file name resembles the folder name", "source": "design"},
+    "top_level": {"score": 5, "about": "it is at the top of the folder", "source": "design"},
+    "demoted_name": {
+      "score": -80,
+      "about": "its name looks like an uninstaller, setup, crash reporter, redistributable, server or editor",
+      "patterns": ["unins*", "*setup*", "install*", "*crash*", "*report*", "*redist*", "vc_redist*", "dxsetup*", "*prereq*", "*server*", "*editor*", "start_protected_game"],
+      "source": "design; compat-24 (start_protected_game)"
+    },
+    "console": {"score": -50, "about": "console subsystem", "source": "design"},
+    "redist_folder": {"score": -30, "about": "it sits inside a redistributable folder (data/markers.json redist_folders)", "source": "compat-38"}
+  }
+}

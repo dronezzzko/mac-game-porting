@@ -143,5 +143,25 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(codes, sorted(codes))
 
 
+class ConsistencyTest(unittest.TestCase):
+    """DESIGN 14.2: data/exit-codes.json, errors.py and stage 0's constants agree."""
+
+    def test_exit_codes_consistent(self) -> None:
+        table = errors.load_table()
+        rows = table["codes"]
+        for row in rows:
+            with self.subTest(name=row["name"]):
+                self.assertEqual(errors.code_for(row["name"]), row["code"])
+                self.assertEqual(errors.row_for_code(row["code"])["name"], row["name"])
+        with open(os.path.join(errors.REPO_DIR, "setup"), encoding="utf-8") as handle:
+            setup_text = handle.read()
+        pattern = re.compile(r"^EX_([A-Z0-9_]+)=(\d+)$", re.MULTILINE)
+        constants = {m.group(1): int(m.group(2)) for m in pattern.finditer(setup_text)}
+        self.assertTrue(constants, "setup defines no EX_ constants")
+        by_name = {row["name"]: row["code"] for row in rows}
+        self.assertEqual({name: by_name.get(name) for name in constants}, constants)
+        self.assertEqual(sorted(constants.values()), sorted(table["stage0_codes"]))
+
+
 if __name__ == "__main__":
     unittest.main()

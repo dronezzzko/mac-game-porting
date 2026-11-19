@@ -1,10 +1,10 @@
 # Progress snapshot (resume point)
 
-Updated 2026-11-18 ~19:45. Stage: 1 (research running) + spike B mostly done. Branch: main, nothing committed yet.
+Updated 2026-11-19. Stage: 2 (build, wave A running). Branch: gameport-v1 (commits 477d139 scaffold, 1d195c6 layout).
 
 ## Goal
 `gameport` repo: one-command Mac setup + Claude Code skills that take a Windows game the user owns (given
-by path) to a Finder launcher on Wine + Apple D3DMetal (GPTK 4). Requirements + criteria: docs/SPEC.md (to write).
+by path) to a Finder launcher on Wine + Apple D3DMetal (GPTK 4). Requirements + criteria: docs/SPEC.md.
 
 ## Where things are
 - Measurements so far (host, runtime, GPTK image, smoke tests, example game, media, Steam installer):
@@ -50,12 +50,11 @@ by path) to a Finder launcher on Wine + Apple D3DMetal (GPTK 4). Requirements + 
   "GOG Galaxy Notifications Renderer.exe" (2026-11-16, not mine). Detach .spike/mnt/gptk-probe.
 
 ## Running
-- Docs workflow wf_4049bd32-ae9 (task w33eedh37): SPEC.md, DECISIONS.md, research/FACTS.md + checker.
-- Foundation workflow wf_023b641c-e01 (task w0bnckugf): F0a core (bin/gameport, src/gameport/{cli,errors,host,
-  state,steps,log,ui,paths}.py, data/exit-codes.json, tests/support, tests/unit) + F0b tooling (.gitignore, LICENSE
-  MIT, ruff.toml, Makefile, tools/{py,verify.sh,fetch-dev-tools.sh,scan_repo.py,check_*.py}, CI) + reviewer.
+- Wave A workflow wf_cf9414e9-2bf (task w4yw53x2y): A1 runtime/gptk/engine, A2 inspection, A3 wineenv/bottle/
+  settings, A4 setup (stage 0) + system/brew, A5 skills; each builder chained to an independent reviewer.
+  Resume: Workflow({scriptPath of gameport-stage2-waveA, resumeFromRunId: "wf_cf9414e9-2bf"}).
 
 ## Next step
-Review foundation + docs -> commit "scaffold + SPEC" -> wave A build (runtime/gptk, inspection, wineenv/bottle/
-settings, stage 0 + system/brew, skills) -> wave B (port/installer/deps, game lifecycle, selftest/helpers/store,
-setup_cmd/doctor/uninstall, docs) -> integrate -> Tier A green -> commit -> Tier B on hardware.
+Wave A results -> integrate (full verify, FACTS rows for facts_needed, cli flags requested) -> commit -> wave B
+(port/installer/deps, game lifecycle, selftest/helpers/store, setup_cmd/doctor/uninstall, docs) -> integrate ->
+Tier A green -> commit -> Tier B on hardware (main session) -> stage 3 independent checks -> final report.

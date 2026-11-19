@@ -1,0 +1,30 @@
+#!/bin/sh
+# Fake curl ... -o FILE URL: copies FAKE_CURL_FILE to FILE, or exits FAKE_CURL_RC; FAKE_CURL_SIGNAL=INT sends
+# that signal to the calling shell first (an interrupted download). FAKE_SUDO_EXPIRES=1 lets sudo's cached
+# password expire while the download runs (sudo keeps it for 5 minutes by default, plat-33).
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log curl "$@"
+if [ -n "${FAKE_SUDO_EXPIRES:-}" ]; then
+  /bin/rm -f "$FAKE_STATE/sudo-cached"
+fi
+out=
+previous=
+for arg in "$@"; do
+  if [ "$previous" = -o ]; then
+    out=$arg
+  fi
+  previous=$arg
+done
+if [ -n "${FAKE_CURL_SIGNAL:-}" ]; then
+  kill -s "$FAKE_CURL_SIGNAL" "$PPID"
+  exit 1
+fi
+rc=${FAKE_CURL_RC:-0}
+if [ "$rc" -ne 0 ]; then
+  exit "$rc"
+fi
+case $previous in
+https://*) /bin/cp "$FAKE_CURL_FILE" "$out" ;;
+*) exit 1 ;;
+esac

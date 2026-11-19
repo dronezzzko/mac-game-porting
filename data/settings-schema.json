@@ -1,0 +1,298 @@
+{
+  "schema": "gameport.settings-schema/1",
+  "source": "docs/research/DESIGN.md section 9; docs/SPEC.md R-GAME-04 to R-GAME-06 and section 6.1",
+  "scopes": {
+    "launch": "the environment of the game's own process only, never bottle-wide, so launcher helpers do not inherit it",
+    "exe": "registry values under HKCU\\Software\\Wine\\AppDefaults\\<exe> for the game's program",
+    "bottle": "the whole bottle: every Wine process in it, or a prefix-wide registry value",
+    "game": "the engine the bottle is pinned to"
+  },
+  "statuses": {
+    "documented": "documented by Apple or Wine",
+    "inferred": "the variable is documented, the accepted values are an inference",
+    "unmeasured": "documented, but its effect is not yet measured on this Mac",
+    "diagnostic": "a troubleshooting switch, not a speed-up",
+    "experimental": "unconfirmed and risky: needs --experimental"
+  },
+  "dll_override_key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\DllOverrides",
+  "backends": {
+    "d3dmetal": {
+      "summary": "Apple's D3DMetal: the GPTK engine's own d3d11, d3d12 and dxgi",
+      "requires": ["gptk"],
+      "facts": ["spike-112", "spike-114", "spike-120", "gptk-43"]
+    },
+    "dxvk": {
+      "summary": "the runtime's DXVK for D3D10 and D3D11, copied into the bottle, with its own d3d11 and d3d10core loaded first and never its dxgi",
+      "requires": ["no_gptk", "exe"],
+      "files": [
+        {"from": "dxvk/{dll_dir}/d3d11.dll", "to": "drive_c/windows/{system_dir}/d3d11.dll"},
+        {"from": "dxvk/{dll_dir}/d3d10core.dll", "to": "drive_c/windows/{system_dir}/d3d10core.dll"}
+      ],
+      "overrides": {"d3d11": "n,b", "d3d10core": "n,b"},
+      "facts": ["spike-50", "perf-n09", "perf-r03", "perf-35"]
+    },
+    "wined3d": {
+      "summary": "Wine's own wined3d over OpenGL 4.1, for D3D9 and older; slow, and D3D11 fails on it",
+      "requires": ["no_gptk"],
+      "facts": ["perf-36", "spike-48", "stores-17"]
+    },
+    "vkd3d": {
+      "summary": "Wine's own d3d12 over MoltenVK",
+      "requires": ["no_gptk"],
+      "facts": ["spike-47"]
+    },
+    "dxmt": {
+      "summary": "DXMT for D3D10 and D3D11 over Metal, copied into the bottle; mishandles Unity video and Steam's web helper",
+      "requires": ["arch:x86_64", "exe", "engine_file:wine/lib/wine/x86_64-windows/winemetal.dll"],
+      "files": [
+        {"from": "dxmt/x64/d3d11.dll", "to": "drive_c/windows/system32/d3d11.dll"},
+        {"from": "dxmt/x64/dxgi.dll", "to": "drive_c/windows/system32/dxgi.dll"},
+        {"from": "dxmt/x64/d3d10core.dll", "to": "drive_c/windows/system32/d3d10core.dll"}
+      ],
+      "overrides": {"d3d11": "n,b", "dxgi": "n,b", "d3d10core": "n,b"},
+      "facts": ["perf-34", "perf-n10", "unity-18", "unity-47", "stores-18"]
+    }
+  },
+  "keys": [
+    {
+      "key": "engine", "scope": "game", "type": "engine", "default": "default", "storage": "engine",
+      "summary": "The engine (a runtime plus a GPTK build, or none) the bottle uses; default is the one new games get.",
+      "status": "documented",
+      "note": "Switching takes an APFS snapshot of the prefix first; undo restores it when the runtime differs (DESIGN 6.5).",
+      "facts": ["gptk-43", "rt-26"]
+    },
+    {
+      "key": "backend", "scope": "exe", "type": "choice", "default": "auto",
+      "values": ["auto", "d3dmetal", "dxvk", "wined3d", "dxmt"], "resolve": "backend", "experimental": ["dxmt"],
+      "summary": "Which Direct3D implementation the game uses; auto is what inspection chose for this engine.",
+      "status": "documented",
+      "note": "dxvk and wined3d run on the <runtime>+none engine, d3dmetal on a GPTK engine; dxmt is experimental and never chosen by auto. DXVK goes into the bottle's system32 with d3d11,d3d10core=n,b for the game's program only; the measured run put it next to the program with WINEDLLOVERRIDES instead, so this route is not yet measured (DESIGN 15, step A2).",
+      "facts": ["perf-n09", "perf-n10", "perf-r03", "gptk-42", "gptk-43"]
+    },
+    {
+      "key": "hud.enabled", "scope": "launch", "type": "switch", "default": "off",
+      "env": {"on": {"MTL_HUD_ENABLED": "1"}},
+      "summary": "Apple's Metal Performance HUD over the game: frame rate and frame time, GPTK counters, the MetalFX state and frame interpolation.",
+      "status": "documented",
+      "facts": ["perf-01", "perf-03", "perf-39", "perf-n13"]
+    },
+    {
+      "key": "hud.log", "scope": "launch", "type": "switch", "default": "off",
+      "env": {"on": {"MTL_HUD_LOG_ENABLED": "1"}}, "after": {"key": "hud.enabled", "value": "on"},
+      "summary": "Writes the HUD's per-frame statistics once per second as metal-HUD: log lines; needs the HUD.",
+      "status": "unmeasured",
+      "note": "Where the lines go is not yet measured (DESIGN 15, step B10).",
+      "facts": ["perf-01", "gptk-38"]
+    },
+    {
+      "key": "hud.elements", "scope": "launch", "type": "list", "default": "unset",
+      "items": ["device", "rosetta", "layersize", "layerscale", "memory", "fps", "frameinterval", "gputime",
+                "thermal", "frameintervalgraph", "presentdelay", "frameintervalhistogram", "metalcpu",
+                "gputimeline", "shaders", "framenumber", "disk", "fpsgraph", "toplabeledcommandbuffers",
+                "toplabeledencoders"],
+      "env": {"*": {"MTL_HUD_ELEMENTS": "{value}"}},
+      "summary": "Which metrics the HUD shows, as a comma-separated list.",
+      "status": "documented",
+      "facts": ["perf-02"]
+    },
+    {
+      "key": "hud.scale", "scope": "launch", "type": "decimal", "default": "unset", "min": 0.0, "max": 1.0,
+      "env": {"*": {"MTL_HUD_SCALE": "{value}"}},
+      "summary": "The HUD's width as a fraction of the window's width (Apple's default 0.2, at least 300 pixels).",
+      "status": "documented",
+      "facts": ["perf-02"]
+    },
+    {
+      "key": "hud.opacity", "scope": "launch", "type": "decimal", "default": "unset", "min": 0.0, "max": 1.0,
+      "env": {"*": {"MTL_HUD_OPACITY": "{value}"}},
+      "summary": "The HUD's opacity (Apple's default 1.0).",
+      "status": "documented",
+      "facts": ["perf-02"]
+    },
+    {
+      "key": "hud.alignment", "scope": "launch", "type": "choice", "default": "topright",
+      "values": ["topleft", "topcenter", "topright", "centerleft", "centered", "centerright", "bottomright",
+                 "bottomcenter", "bottomleft"],
+      "env": {"*": {"MTL_HUD_ALIGNMENT": "{value}"}},
+      "summary": "Where the HUD sits in the window.",
+      "status": "documented",
+      "facts": ["perf-02"]
+    },
+    {
+      "key": "d3dmetal.max_fps", "scope": "launch", "type": "integer", "default": "unset", "min": 1, "max": 1000,
+      "env": {"*": {"D3DM_MAX_FPS": "{value}"}}, "requires": ["gptk"], "d3dm": ["D3DM_MAX_FPS"],
+      "summary": "Caps the frame rate.",
+      "status": "inferred",
+      "note": "That it takes a whole number is an inference from the parsers D3DMetal imports; not yet measured.",
+      "facts": ["gptk-36", "perf-07", "perf-n01", "perf-n15"]
+    },
+    {
+      "key": "d3dmetal.raytracing", "scope": "launch", "type": "choice", "default": "default",
+      "values": ["default", "on", "off"],
+      "env": {"on": {"D3DM_SUPPORT_DXR": "1"}, "off": {"D3DM_SUPPORT_DXR": "0"}},
+      "requires": ["gptk"], "d3dm": ["D3DM_SUPPORT_DXR"],
+      "summary": "DirectX ray tracing (DXR); D3DMetal's default is on for M3 and later Macs, so on for this M6.",
+      "status": "documented",
+      "facts": ["gptk-36", "perf-07"]
+    },
+    {
+      "key": "d3dmetal.metal4", "scope": "launch", "type": "switch", "default": "on",
+      "env": {"off": {"D3DM_MTL4": "0"}}, "requires": ["gptk"], "d3dm": ["D3DM_MTL4"],
+      "summary": "Off makes D3DMetal use its Metal 3 backend instead of Metal 4: a fallback when a game misbehaves, not a speed-up.",
+      "status": "diagnostic",
+      "facts": ["gptk-36", "perf-07"]
+    },
+    {
+      "key": "d3dmetal.metalfx", "scope": "launch", "type": "switch", "default": "off",
+      "env": {"on": {"D3DM_ENABLE_METALFX": "1"}},
+      "files": {"on": [
+        {"from": "wine/lib/wine/x86_64-windows/nvngx.dll", "to": "drive_c/windows/system32/nvngx.dll"},
+        {"from": "wine/lib/wine/x86_64-windows/nvapi64.dll", "to": "drive_c/windows/system32/nvapi64.dll"}
+      ]},
+      "requires": ["gptk", "arch:x86_64"], "d3dm": ["D3DM_ENABLE_METALFX"],
+      "summary": "MetalFX upscaling for games that offer DLSS: D3DMetal turns DLSS calls into MetalFX, and the game's own DLSS option then applies.",
+      "status": "unmeasured",
+      "note": "macOS 26 or later. Apple's Read Me step copies nvngx.dll and nvapi64.dll into the bottle's system32; gameport moves what was there aside and puts it back on undo. Not yet measured here.",
+      "facts": ["gptk-15", "gptk-36", "perf-09", "perf-n12", "rt-25"]
+    },
+    {
+      "key": "d3dmetal.frame_generation", "scope": "launch", "type": "switch", "default": "off",
+      "env": {"on": {"CX_ACTIVE_GRAPHICS_BACKEND": "d3dmetal"}}, "requires": ["gptk"], "experimental": ["on"],
+      "summary": "Makes the runtime's Wine report Windows' hardware GPU-scheduling capability (WDDM 2.7), which games check before they offer DLSS frame generation; only for games that ship it.",
+      "status": "experimental",
+      "note": "Unconfirmed. Apple's 4.0b3 Read Me documents no frame-generation switch, though the 4.0b3 libraries contain DLSS frame-generation code. CX_ACTIVE_GRAPHICS_BACKEND=d3dmetal is the runtime's own switch for the WDDM 2.7 caps, and frankea/Whisky uses it as its only frame-generation switch. That D3DMetal then interpolates frames with MetalFX is an inference, and nothing was measured on this Mac. The HUD's MetalFX Frame Interpolator row shows whether it engaged.",
+      "warning": "One third-party test (D3DMetal 4.0b2, macOS 27.0, an M5) saw MetalFX work fail with frame generation on, and WindowServer's watchdog then ended the whole macOS session, closing every app.",
+      "facts": ["perf-12", "perf-13", "rt-10", "rt-24", "gptk-48", "spike-104", "perf-n13"]
+    },
+    {
+      "key": "d3dmetal.libd3dshared_path", "scope": "bottle", "type": "switch", "default": "off",
+      "bottle_env": {"on": {"CX_APPLEGPTK_LIBD3DSHARED_PATH": "{engine_lib}/external/libd3dshared.dylib"}},
+      "requires": ["gptk", "engine_file:wine/lib/external/libd3dshared.dylib"],
+      "summary": "Points the runtime's Wine at Apple's libd3dshared for every process in the bottle, as CrossOver does.",
+      "status": "diagnostic",
+      "note": "D3DMetal rendered without it here (spike B and run iso1), so it stays off; whether it helps is not yet measured (DESIGN 15, step B8).",
+      "facts": ["rt-10", "rt-24", "rt-43", "perf-30"]
+    },
+    {
+      "key": "cpu.advertise_avx", "scope": "launch", "type": "switch", "default": "off",
+      "env": {"on": {"ROSETTA_ADVERTISE_AVX": "1"}},
+      "summary": "Tells the game the CPU has AVX, for games that refuse to start without it; Rosetta publishes only the CPU flag and does not run AVX-512.",
+      "status": "unmeasured",
+      "note": "Off means unset, never 0. Its effect on macOS 27.3 is not yet measured.",
+      "facts": ["gptk-36", "perf-14", "perf-15", "perf-16"]
+    },
+    {
+      "key": "sync", "scope": "bottle", "type": "choice", "default": "none", "values": ["none", "msync"],
+      "storage": "sync",
+      "summary": "Wine's msync synchronisation: WINEMSYNC=1 on every Wine process of the bottle, or unset.",
+      "status": "unmeasured",
+      "note": "Every Wine call in a bottle must use the same value, so the bottle's wineserver is stopped before a change. The measured runs used none.",
+      "facts": ["perf-18", "perf-19", "perf-20", "judge-17"]
+    },
+    {
+      "key": "windows.version", "scope": "exe", "type": "choice", "default": "inherit",
+      "values": ["inherit", "win11", "win10", "win81", "win8", "win7", "vista", "winxp", "winxp64"],
+      "reg": {"*": [{"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}", "name": "Version", "type": "REG_SZ", "data": "{value}"}]},
+      "requires": ["exe"],
+      "summary": "The Windows version the game's program sees; inherit keeps Wine's default, win10.",
+      "status": "documented",
+      "facts": ["perf-25", "perf-n08", "stores-10"]
+    },
+    {
+      "key": "dll_overrides.*", "scope": "exe", "type": "order", "default": "default", "template": "dll",
+      "reg": {"*": [{"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\DllOverrides", "name": "{dll}", "type": "REG_SZ", "data": "{value}"}]},
+      "requires": ["exe"],
+      "summary": "The load order of one DLL for the game's program: n (the game's own), b (Wine's), n,b, b,n, or empty to turn it off.",
+      "status": "documented",
+      "note": "Per program, never a global WINEDLLOVERRIDES, which child processes would inherit.",
+      "facts": ["perf-21", "rel-06", "stores-21"]
+    },
+    {
+      "key": "display.high_resolution", "scope": "bottle", "type": "switch", "default": "off",
+      "reg": {"on": [
+        {"key": "HKCU\\Software\\Wine\\Mac Driver", "name": "RetinaMode", "type": "REG_SZ", "data": "y"},
+        {"key": "HKCU\\Control Panel\\Desktop", "name": "LogPixels", "type": "REG_DWORD", "data": "192"}
+      ]},
+      "summary": "High-resolution (Retina) mode: no pixel doubling, and 192 DPI reported to Windows programs.",
+      "status": "documented",
+      "note": "Prefix-wide by Wine's design.",
+      "facts": ["perf-26", "perf-27"]
+    },
+    {
+      "key": "display.capture_fullscreen", "scope": "exe", "type": "switch", "default": "off",
+      "reg": {"on": [{"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "CaptureDisplaysForFullscreen", "type": "REG_SZ", "data": "y"}]},
+      "requires": ["exe"],
+      "summary": "Captures all displays while the game is fullscreen and active.",
+      "status": "documented",
+      "facts": ["perf-26"]
+    },
+    {
+      "key": "display.vsync", "scope": "exe", "type": "switch", "default": "on",
+      "reg": {"off": [{"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "AllowVerticalSync", "type": "REG_SZ", "data": "n"}]},
+      "requires": ["exe"],
+      "summary": "Whether Wine's Mac driver lets the game wait for vertical sync; Wine's default is on.",
+      "status": "documented",
+      "facts": ["perf-26"]
+    },
+    {
+      "key": "input.option_as_alt", "scope": "exe", "type": "switch", "default": "off",
+      "reg": {"on": [
+        {"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "LeftOptionIsAlt", "type": "REG_SZ", "data": "y"},
+        {"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "RightOptionIsAlt", "type": "REG_SZ", "data": "y"}
+      ]},
+      "requires": ["exe"],
+      "summary": "The Option keys act as Alt in the game.",
+      "status": "documented",
+      "facts": ["perf-26"]
+    },
+    {
+      "key": "input.command_as_ctrl", "scope": "exe", "type": "switch", "default": "off",
+      "reg": {"on": [
+        {"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "LeftCommandIsCtrl", "type": "REG_SZ", "data": "y"},
+        {"key": "HKCU\\Software\\Wine\\AppDefaults\\{exe}\\Mac Driver", "name": "RightCommandIsCtrl", "type": "REG_SZ", "data": "y"}
+      ]},
+      "requires": ["exe"],
+      "summary": "The Command keys act as Ctrl in the game.",
+      "status": "documented",
+      "facts": ["perf-26"]
+    },
+    {
+      "key": "dotnet.wxe_off", "scope": "launch", "type": "switch", "default": "on", "dotnet": true,
+      "summary": "Turns .NET's write-xor-execute off in the game's process (DOTNET_EnableWriteXorExecute=0), as CrossOver does on every launch for .NET 7 and 8 apps under Rosetta.",
+      "status": "documented",
+      "facts": ["judge-09"]
+    },
+    {
+      "key": "media.disable_gst_bytestream", "scope": "bottle", "type": "switch", "default": "off",
+      "reg": {"on": [{"key": "HKCU\\Software\\Wine\\MediaFoundation", "name": "DisableGstByteStreamHandler", "type": "REG_DWORD", "data": "1"}]},
+      "summary": "Sends MP4 video to Wine's FFmpeg path instead of GStreamer, when that path supports it.",
+      "status": "diagnostic",
+      "note": "Wine 10.0 calls the FFmpeg path experimental.",
+      "facts": ["unity-11", "unity-52"]
+    },
+    {
+      "key": "debug.metal_validation", "scope": "launch", "type": "choice", "default": "off",
+      "values": ["off", "on", "shaders"],
+      "env": {
+        "on": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_ERROR_MODE": "nslog"},
+        "shaders": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_ERROR_MODE": "nslog", "MTL_SHADER_VALIDATION": "1",
+                    "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"}
+      },
+      "summary": "Metal's API validation, logging errors instead of stopping the game; shaders adds shader validation reported on stderr.",
+      "status": "diagnostic",
+      "facts": ["perf-n03", "perf-37"]
+    },
+    {
+      "key": "launch.args", "scope": "launch", "type": "args", "default": "default",
+      "summary": "The game's command-line arguments, for example a windowed mode, written as one shell-style string; default uses the recipe's.",
+      "status": "documented",
+      "facts": ["unity-25", "unity-40"]
+    },
+    {
+      "key": "launch.workdir", "scope": "launch", "type": "relpath", "default": "default",
+      "summary": "The folder the game starts in, relative to the game's folder; default uses the recipe's.",
+      "status": "documented",
+      "facts": ["unity-25", "unity-40"]
+    }
+  ]
+}
