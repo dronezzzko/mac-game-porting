@@ -427,6 +427,24 @@ class Host:
                 os.chmod(item, stat.S_IMODE(st.st_mode) & ~0o222)
         self._log(f"chmod a-w {path}")
 
+    def chmod_tree_user_writable(self, path: str) -> None:
+        """Give the owner write permission on everything under path (folders also read and search, which
+        writing into them needs); links are skipped, never followed. The mirror of chmod_tree_readonly, for a
+        copy gameport made of a read-only source."""
+        path = os.path.abspath(os.fspath(path))
+        if not self._begin("chmod-user-writable", path):
+            return
+        tops = [path] if os.path.isdir(path) and not os.path.islink(path) else []
+        items = [path] + [os.path.join(d, n) for top in tops for d, ds, fs in os.walk(top) for n in ds + fs]
+        for item in items:
+            st = os.lstat(item)
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            wanted = stat.S_IWUSR | (stat.S_IRUSR | stat.S_IXUSR if stat.S_ISDIR(st.st_mode) else 0)
+            if stat.S_IMODE(st.st_mode) & wanted != wanted:
+                os.chmod(item, stat.S_IMODE(st.st_mode) | wanted)
+        self._log(f"chmod u+w {path}")
+
     def remove(self, path: str) -> bool:
         """Delete path; False if absent. Links are removed themselves, never followed; mounts are refused."""
         path = os.path.abspath(os.fspath(path))

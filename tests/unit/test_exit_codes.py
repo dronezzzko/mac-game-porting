@@ -1,4 +1,5 @@
-"""data/exit-codes.json against the DESIGN 5.3 table."""
+"""data/exit-codes.json against the DESIGN 5.3 table, errors.py, stage 0's constants and README.md's
+anchors."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import unittest
 from gameport import errors
 
 DESIGN = os.path.join(errors.REPO_DIR, "docs", "research", "DESIGN.md")
+README = os.path.join(errors.REPO_DIR, "README.md")
 
 # Transcribed from DESIGN.md 5.3 (names already read as gameport, reconciliation O1).
 EXPECTED = {
@@ -143,8 +145,13 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(codes, sorted(codes))
 
 
+def readme_anchors(text: str) -> set[int]:
+    """The codes of README.md's `<a id="exit-N"></a>` anchors, which every error's docs link lands on."""
+    return {int(code) for code in re.findall(r'<a id="exit-(\d+)"></a>', text)}
+
+
 class ConsistencyTest(unittest.TestCase):
-    """DESIGN 14.2: data/exit-codes.json, errors.py and stage 0's constants agree."""
+    """DESIGN 14.2: data/exit-codes.json, errors.py, stage 0's constants and README.md's anchors agree."""
 
     def test_exit_codes_consistent(self) -> None:
         table = errors.load_table()
@@ -161,6 +168,14 @@ class ConsistencyTest(unittest.TestCase):
         by_name = {row["name"]: row["code"] for row in rows}
         self.assertEqual({name: by_name.get(name) for name in constants}, constants)
         self.assertEqual(sorted(constants.values()), sorted(table["stage0_codes"]))
+        with open(README, encoding="utf-8") as handle:
+            anchors = readme_anchors(handle.read())
+        self.assertEqual(anchors, {row["code"] for row in rows}, "README.md's #exit-N anchors")
+
+    def test_readme_anchors_are_read_from_the_exit_code_table(self) -> None:
+        rows = '| <a id="exit-0"></a>0 | `OK` |\n| <a id="exit-84"></a>84 | `RENDER_UNPROVEN` |\n'
+        text = rows + "see [the table](#exit-3)\n"
+        self.assertEqual(readme_anchors(text), {0, 84})
 
 
 if __name__ == "__main__":

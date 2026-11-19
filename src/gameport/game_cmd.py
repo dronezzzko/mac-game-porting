@@ -18,6 +18,7 @@ from gameport import (
     game_views,
     layout,
     peers,
+    port_state,
     recipe_new,
     runlogs,
     system,
@@ -119,10 +120,12 @@ def fix(ctx: Any, args: Any) -> dict[str, Any]:
 
 
 def deps(ctx: Any, args: Any) -> dict[str, Any]:
-    """`game deps ID list|add VERB`: the dependency module's allowlist and install (snapshot first)."""
+    """`game deps ID list|add VERB [--accept-installer-eula]`: the dependency module's allowlist and install
+    (snapshot first; a verb under a licence only after the user accepts it)."""
     if args.action == "list":
         return {"game": args.id, **peers.list_deps(ctx, args.id)}
-    return {"game": args.id, **peers.add_dep(ctx, args.id, args.target)}
+    accepted = bool(args.accept_installer_eula)
+    return {"game": args.id, **peers.add_dep(ctx, args.id, args.target, accept_license=accepted)}
 
 
 def diagnose(ctx: Any, args: Any) -> dict[str, Any]:
@@ -245,7 +248,8 @@ def _remove_cache(ctx: Any, game_id: str) -> list[str]:
 
 def delete(ctx: Any, args: Any) -> dict[str, Any]:
     """`game delete ID [--confirm ID]`: the launcher (when unchanged), the game's shader-cache entries, the
-    bottle with its saved games, and games/<id>/. Needs the id typed at a terminal, or --confirm ID."""
+    bottle with its saved games, games/<id>/ and the port record, so `port --resume ID` finds nothing
+    stale. Needs the id typed at a terminal, or --confirm ID."""
     state, game_id = ctx.state, args.id
     bottle_id = _bottle(ctx, game_id)
     doc = recipes.try_load(state.root, game_id) or {}
@@ -274,6 +278,7 @@ def delete(ctx: Any, args: Any) -> dict[str, Any]:
     cache = _remove_cache(ctx, game_id)
     bottle.delete(ctx, bottle_id, confirmed=True)
     ctx.host.remove(layout.game_dir(state.root, game_id))
+    ctx.host.remove(port_state.path(state.root, game_id))
     left = [redact(path, ctx.home) for path in kept]
     message = f"deleted {game_id} and its bottle" + (
         f"; the changed launcher {left[0]} was left" if left else ""

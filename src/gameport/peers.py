@@ -1,5 +1,5 @@
 """The functions of other gameport modules that the game commands call, looked up when they are first used:
-the window list and the launcher binary (gameport.helpers), the two-signal D3DMetal proof (gameport.proof) and
+the window list and the launcher binary (gameport.helpers), the D3DMetal proof capture (gameport.proof) and
 the Windows dependencies (gameport.deps). A module that this checkout does not have yet gives INTERNAL (1)
 "not built yet" through cli.load_handler, as for any command."""
 
@@ -40,5 +40,6 @@ def list_deps(ctx: Any, game_id: str) -> dict[str, Any]:
     return dict(_target(LIST_DEPS)(ctx, game_id) or {})
 
 
-def add_dep(ctx: Any, game_id: str, verb: str) -> dict[str, Any]:
-    return dict(_target(ADD_DEP)(ctx, game_id, verb) or {})
+def add_dep(ctx: Any, game_id: str, verb: str, **options: Any) -> dict[str, Any]:
+    """options (accept_license=) go to deps.add_dep as they are."""
+    return dict(_target(ADD_DEP)(ctx, game_id, verb, **options) or {})

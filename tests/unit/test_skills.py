@@ -260,6 +260,22 @@ class ConsentTest(unittest.TestCase):
         for skill in SHARED["gptk-import.md"]:
             self.assertIn("references/gptk-import.md", frontmatter(skill)[1])
 
+    def test_a_dependency_licence_flag_follows_the_explicit_acceptance(self) -> None:
+        """`game deps ... add` ends with 25 for a verb under a licence: the skills show `data.license`, ask
+        with no recommended option, and add --accept-installer-eula only after "I accept"."""
+        for skill in SHARED["hands-on.md"]:
+            text = flat(read(skill, "references/hands-on.md"))
+            part = text[text.index("## 25 NEEDS_INSTALLER_EULA") : text.index("## 26 NEEDS_GUI_SESSION")]
+            accept = part.index('Only the answer "I accept" is acceptance')
+            self.assertLess(part.index("`data.license`"), accept)
+            self.assertLess(accept, part.index("plus `--accept-installer-eula`"))
+            self.assertIn("none marked as recommended", part)
+            self.assertIn("A timeout, a dismissed question or an unclear answer is a no", part)
+        for skill in SHARED["change-loop.md"]:
+            loop = flat(read(skill, "references/change-loop.md"))
+            self.assertIn('add `--accept-installer-eula` only after the user\'s "I accept"', loop)
+            self.assertIn("ends with 25", flat(frontmatter(skill)[1]))
+
     def test_gptk_find_paths_are_never_pasted_into_a_command(self) -> None:
         text = flat(read("gameport", "references/gptk-import.md"))
         self.assertLess(

@@ -9,6 +9,7 @@ import errno
 import json
 import os
 import shutil
+import stat
 import unittest
 
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
@@ -283,6 +284,27 @@ class SourceNeverWrittenTest(unittest.TestCase):
         for tree, seen in before.items():
             self.assertEqual((tree_snapshot(tree), times(tree)), seen, tree)
         self.assertFalse(any(CP in argv[0] and argv[-1].startswith(folder) for argv in p.commands(CP)))
+
+    def test_a_copy_of_a_read_only_source_is_writable(self) -> None:
+        """cp keeps a read-only source's modes, but the copy is gameport's and games write next to their
+        program: after a copy port every file and folder of the copy is writable for the user, while the
+        chmod -R a-w source keeps its modes and times, and an in-place game's folder stays as it is."""
+        p = PortWorld(self)
+        folder = p.game({**UNITY, "Saves/slot1.sav": b"s"})
+        read_only(folder)
+        before = (tree_snapshot(folder), times(folder))
+        self.assertEqual(p.port("--yes", "--id", "copied", "--", folder)[0], 0)
+        copy = p.drive_c("copied", "Games", "My Game")
+        entries = [copy] + [os.path.join(d, n) for d, ds, fs in os.walk(copy) for n in ds + fs]
+        self.assertGreater(len(entries), 4)
+        for path in entries:
+            self.assertTrue(os.lstat(path).st_mode & stat.S_IWUSR, path)
+        with open(os.path.join(copy, "Saves", "slot2.sav"), "wb") as handle:
+            handle.write(b"a game writes next to its program")
+        self.assertEqual(p.port("--yes", "--id", "linked", "--in-place", "--", folder)[0], 0)
+        self.assertEqual((tree_snapshot(folder), times(folder)), before)
+        for path in [folder] + [os.path.join(d, n) for d, ds, fs in os.walk(folder) for n in ds + fs]:
+            self.assertFalse(os.lstat(path).st_mode & 0o222, path)
 
 
 if __name__ == "__main__":

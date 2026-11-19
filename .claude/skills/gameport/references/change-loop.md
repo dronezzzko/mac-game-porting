@@ -36,7 +36,7 @@ help, and that `gameport game undo <id>` reverts it. Ask with AskUserQuestion, h
 |---|---|
 | a setting: `game set <id> 'KEY=VALUE'` | Run exactly that. Add `--experimental` only if the result marks the setting experimental and the user said yes after hearing that. |
 | a file fix: `game fix <id> apply <fix>` | Run it. It moves files aside inside the bottle's copy, with hashes, and `game fix <id> revert <fix>` restores them. On a game run in place it is refused (37): offer to port the game again as a copy. |
-| a dependency: `game deps <id> add <verb>` | Run it. gameport snapshots the bottle first, and undo restores the snapshot. Only the allowlisted verbs exist. |
+| a dependency: `game deps <id> add <verb>` | Run it. gameport snapshots the bottle first, and undo restores the snapshot. Only the allowlisted verbs exist. A dependency under a licence (corefonts, vcrun2022, d3dcompiler_47) first ends with 25 and installs nothing: ask about its licence as [hands-on.md](hands-on.md) says under 25, and add `--accept-installer-eula` only after the user's "I accept". |
 | a check: `selftest media`, `runtime verify --deep` or `gptk verify --repair` | Ask, run it, report what it found, then collect again. |
 | a step for the user (for example code 12 for Rosetta, 13 for GPTK, 16 for Files & Folders) | Explain it with [hands-on.md](hands-on.md) and the exact command; launch again after the user says it is done. |
 | wait (`first-run-translation`) | The first start after an engine install can take about two minutes while Rosetta translates the media libraries. Launch once more without changing anything. |

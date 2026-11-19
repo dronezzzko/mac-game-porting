@@ -1,8 +1,9 @@
 """Watching a launched game (DESIGN.md section 11.1): the bottle's windows from gp-winlist, its processes from
-ps, and the two-signal D3DMetal proof (gameport.proof: the adapter the game reports, from its engine log where
-signature data says how to read it, and D3DMetal in vmmap of every process running the program), captured at
-t+30 s and t+90 s in diagnose runs; D3DMetal's system-log category at the end (`/usr/bin/log show`, perf-n16).
-Process scoping follows the bottle, never the environment (DESIGN.md 11.1)."""
+ps, and the D3DMetal proof (gameport.proof.game_verdict: D3DMetal in vmmap of every process running the
+program proves it, and the adapter the game reports in its engine log, where signature data says how to read
+one, must not be another adapter), captured at t+30 s and t+90 s in diagnose runs; D3DMetal's system-log
+category at the end (`/usr/bin/log show`, perf-n16). Process scoping follows the bottle, never the
+environment (DESIGN.md 11.1)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import re
 import time
 from typing import Any
 
-from gameport import launch_prep, peers, runlogs, signatures
+from gameport import launch_prep, peers, proof, runlogs, signatures
 
 POLL_SECONDS = 5.0
 CAPTURE_AT = (30.0, 90.0)
@@ -119,18 +120,7 @@ def _proof(session: Session) -> dict[str, Any]:
     observed = _observed_adapter(session)
     options = {"env": session.plan.env, **({"observed": observed} if observed else {})}
     result = peers.proof(session.ctx, session.record["id"], session.plan.location.exe_name, **options)
-    expected = result.get("expected") or {}
-    if (
-        not result.get("proven")
-        and result.get("signal_images")
-        and observed
-        and not observed.get("vendor_id")
-        and observed.get("adapter") == expected.get("adapter")
-        and str(observed.get("device_id") or "").lower() == str(expected.get("device_id") or "").lower()
-    ):
-        result.update(signal_adapter=True, signals=2, proven=True)
-        result["reasons"] = ["the engine log names D3DMetal's adapter and device id (it names no vendor)"]
-    return result
+    return proof.game_verdict(result)
 
 
 def capture(session: Session, label: str) -> None:

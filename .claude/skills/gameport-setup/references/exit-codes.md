@@ -30,7 +30,7 @@ five skills.
 | <a id="exit-22"></a>22 | `NEEDS_CHOICE` | input | several candidates (main executables, images, readings of a path); the JSON lists them under `choices` | Pick one of the choices: pass `--exe <relpath>` or the exact path. |
 | <a id="exit-23"></a>23 | `NEEDS_VISUAL_CHECK` | hands-on | automatic checks passed, and only a person can confirm the main menu | Look at the game window, then run `gameport game confirm <id> --main-menu yes` (or `--main-menu no`). |
 | <a id="exit-24"></a>24 | `NEEDS_OPT_IN` | input | the source is inside another Wine prefix, bottle or Steam library; or a file fix was asked for on an in-place game | Add `--allow-foreign-source` (the game is always copied), or port the game again as a copy. |
-| <a id="exit-25"></a>25 | `NEEDS_INSTALLER_EULA` | hands-on | `--silent` without the user's acceptance of the installer's licence | Use the installer's own window, or type `--accept-installer-eula` yourself. |
+| <a id="exit-25"></a>25 | `NEEDS_INSTALLER_EULA` | hands-on | `--silent`, or a Windows dependency that comes under a licence, without the user's acceptance of that licence | Use the installer's own window, or type `--accept-installer-eula` yourself; for a dependency, typing `accept` at its prompt in Terminal also accepts. |
 | <a id="exit-26"></a>26 | `NEEDS_GUI_SESSION` | hands-on | a step needs a logged-in desktop (Aqua) session: the Command Line Tools dialog, a launcher or a game | Run it from the Mac's desktop session, not over SSH. |
 | <a id="exit-30"></a>30 | `PATH_NOT_FOUND` | path | no reading of the input exists; all readings tried are listed | Check the path, or drag the folder or installer into the window again. |
 | <a id="exit-31"></a>31 | `PATH_UNSUPPORTED` | path | `.app`, `.dmg`, `.iso`, an archive, a `.bin` installer part, a Windows path, or a name with a newline or invisible characters | Mount or extract it first, pass the `setup_*.exe` itself, or give the macOS path. |
@@ -61,7 +61,7 @@ five skills.
 | <a id="exit-81"></a>81 | `INSTALLER_FAILED` | ops | an installer error code (Inno 1, 3, 4, 7, 8; 2 or 5 mean cancelled), or no new executable | Read the installer log named above, then rerun without `--silent`. |
 | <a id="exit-82"></a>82 | `DEPENDENCY_FAILED` | ops | a winetricks verb or a bundled redistributable failed | Read the winetricks log named above. |
 | <a id="exit-83"></a>83 | `LAUNCH_FAILED` | ops | the game exited early with a failure signature, or showed no window before the deadline | Run `gameport game diagnose <id>`. |
-| <a id="exit-84"></a>84 | `RENDER_UNPROVEN` | ops | d3dmetal was required, but the two-signal proof failed | Run `gameport game diagnose <id>`. |
+| <a id="exit-84"></a>84 | `RENDER_UNPROVEN` | ops | d3dmetal was required, but D3DMetal is not proven: it is not mapped in the game, or the game's engine log names another adapter (a self-test needs both proof signals) | Run `gameport game diagnose <id>`. |
 | <a id="exit-85"></a>85 | `SELFTEST_FAILED` | ops | a D3D11, D3D12 or media self-test failed, or the test programs failed to build | Run `gameport selftest <api> --keep-bottle` and read its log. |
 | <a id="exit-86"></a>86 | `TIMEOUT` | ops | a deadline passed (installer, wineboot, Steam bootstrap) | Rerun the same command to resume. |
 | <a id="exit-87"></a>87 | `LAUNCHER_FAILED` | ops | clang, codesign or the Info.plist write failed; or the launcher could not spawn the tool | Read the clang, codesign or plist error in the log, then run `gameport game launcher <id> create` again. |

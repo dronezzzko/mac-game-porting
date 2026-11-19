@@ -373,6 +373,29 @@ class FileOperationTest(unittest.TestCase):
         self.fake.remove(tree)
         self.assertFalse(os.path.exists(tree))
 
+    def test_chmod_tree_user_writable_skips_links_and_is_guarded(self) -> None:
+        tree = os.path.join(self.r.root, "copy")
+        os.makedirs(os.path.join(tree, "Data"))
+        with open(os.path.join(tree, "Data", "save.dat"), "w") as handle:
+            handle.write("x")
+        outside_file = os.path.join(self.r.outside, "stays-read-only")
+        with open(outside_file, "w") as handle:
+            handle.write("r")
+        os.chmod(outside_file, 0o444)
+        self.addCleanup(os.chmod, outside_file, 0o644)
+        os.symlink(outside_file, os.path.join(tree, "Data", "link"))
+        self.fake.chmod_tree_readonly(tree)
+        os.chmod(os.path.join(tree, "Data", "save.dat"), 0o400)
+        self.fake.chmod_tree_user_writable(tree)
+        self.assertEqual(stat.S_IMODE(os.lstat(tree).st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(tree, "Data")).st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(os.lstat(os.path.join(tree, "Data", "save.dat")).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(outside_file).st_mode), 0o444, "a link is never followed")
+        with self.assertRaises(GameportError) as caught:
+            self.fake.chmod_tree_user_writable(self.r.outside)
+        self.assertEqual(caught.exception.name, "WRITE_REFUSED")
+        self.assertEqual(stat.S_IMODE(os.stat(outside_file).st_mode), 0o444)
+
     def test_xattr_commands_act_on_links_themselves(self) -> None:
         path = self.fake.write_text(os.path.join(self.r.root, "f"), "x")
         self.fake.set_xattr(path, "com.apple.quarantine", "0081;x")

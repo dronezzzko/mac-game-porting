@@ -294,8 +294,8 @@ class GitCommitTest(unittest.TestCase):
     def test_valid_ids(self) -> None:
         for good in ("example-game", "_selftest", "store-steam", "winecx-gptk-4.8.3+4.0b3-33039000000000-1"):
             self.assertTrue(st.valid_id(good), good)
-        for bad in ("", "../x", "a/b", "Upper", "-lead", "a b"):
-            self.assertFalse(st.valid_id(bad), bad)
+        for bad in ("", "../x", "a/b", "Upper", "-lead", "a b", "demo\n", "demo\r\n", "x" * 129):
+            self.assertFalse(st.valid_id(bad), repr(bad))
 
 
 class LockTest(unittest.TestCase):

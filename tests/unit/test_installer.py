@@ -6,6 +6,7 @@ finding the main program among the new files. The PortHost plays Wine; a spawn h
 from __future__ import annotations
 
 import errno
+import importlib
 import json
 import os
 import shutil
@@ -17,7 +18,7 @@ from tests.support import pebuilder as b
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
 from tests.unit.portkit import D3D9_32, D3D11, INNO, MSI, NSIS, PortWorld, installs, read_json, write_game
 
-from gameport import installer, layout, ledger
+from gameport import installer, layout, ledger, port_state
 
 GAME = {"Game.exe": D3D11, "Game_Data/level.assets": b"x" * 64}
 
@@ -348,6 +349,29 @@ class MainProgramTest(unittest.TestCase):
         )
         (made,) = self.p.recipes
         self.assertEqual(made["game_dir"], "C:\\Program Files\\Vendor")
+
+
+class DeleteForgetsThePortTest(unittest.TestCase):
+    def test_a_deleted_game_leaves_no_port_to_resume(self) -> None:
+        """`game delete` removes state/ports/<id>.json too: a later `port --resume <id>` must not trust the
+        stale installer state, which the wave B review saw end in a spurious INSTALLER_FAILED (81).
+        game_cmd binds gameport.launch when it is first imported, so it is imported before PortWorld stands
+        in for that module."""
+        importlib.import_module("gameport.game_cmd")
+        p = InstallerWorld(self, real_recipe=True)
+        setup = p.setup()
+        p.installer_runs(hangs=True)
+        self.assertEqual(p.port("--yes", "--", setup)[0], 19)
+        record = port_state.path(p.root, "game")
+        self.assertTrue(os.path.isfile(record))
+        code, env, _ = p.run("game", "delete", "game", "--confirm", "game")
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(record), "the port record goes with the game")
+        self.assertFalse(os.path.exists(layout.bottle_dir(p.root, "game")))
+        code, env, _ = p.port("--resume", "game")
+        self.assertEqual((code, env["name"]), (93, "NOT_FOUND"), env)
+        self.assertIn("there is no port of game to resume", env["message"])
+        self.assertEqual(len(p.spawned()), 1, "no installer ran again")
 
 
 if __name__ == "__main__":

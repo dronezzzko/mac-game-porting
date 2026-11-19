@@ -57,5 +57,6 @@ docs/research/FACTS.md. The Tier C check for the user is docs/ACCEPTANCE.md (pen
 - One `WINEMSYNC` value for every call in a bottle; stop its wineserver before changing it (perf-19).
 - The CLT clang needs `-isysroot "$(xcrun --sdk macosx --show-sdk-path)"` to find CoreFoundation (judge-15).
 - In zsh, `log` is a builtin: use `/usr/bin/log show` (perf-n16).
-- `pgrep -f <exe>` can return Wine's loader: check every matching PID with vmmap (spike-166). The D3DMetal
-  proof needs both signals, the adapter identity and D3DMetal.framework in vmmap (spike-52).
+- `pgrep -f <exe>` can return Wine's loader: check every matching PID with vmmap (spike-166). The self-test's
+  D3DMetal proof needs both signals, the adapter identity and D3DMetal.framework in vmmap (spike-52); a game
+  launch is proven by D3DMetal.framework in vmmap, and an engine log's adapter, when present, must not name another one.

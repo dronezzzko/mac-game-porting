@@ -28,6 +28,17 @@ def load() -> dict[str, Any]:
     return _data
 
 
+def _proof_facts(proof: Any) -> dict[str, Any]:
+    """d3dmetal_adapter: True when the engine log named D3DMetal's adapter, False when another one, else None
+    (an older run stored the adapter's name under "adapter"); proof_level: the proof's level, where a run
+    from before game_verdict had a proof only when both signals were seen."""
+    if not isinstance(proof, dict):
+        return {"d3dmetal_adapter": None, "proof_level": None}
+    adapter = proof.get("adapter")
+    level = proof["level"] if "level" in proof else ("two-signal" if proof.get("proven") else None)
+    return {"d3dmetal_adapter": adapter if isinstance(adapter, bool) else None, "proof_level": level}
+
+
 def facts(launch: dict[str, Any], data: dict[str, Any] | None = None) -> dict[str, Any]:
     """The facts conditions test, derived from a run's launch.json."""
     data = data or load()
@@ -55,6 +66,7 @@ def facts(launch: dict[str, Any], data: dict[str, Any] | None = None) -> dict[st
         "no_window": observed and not seen and alive and watched >= data["no_window_seconds"],
         "d3dmetal_mapped": bool(proof.get("d3dmetal_images")) if isinstance(proof, dict) else None,
         "proven": bool(proof.get("proven")) if isinstance(proof, dict) else None,
+        **_proof_facts(proof),
         "registry_new": bool(launch.get("registry_new")),
         "macos_build_changed": bool(launch.get("macos_build_changed")),
         "engine_quarantine": bool(launch.get("engine_quarantine")),

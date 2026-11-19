@@ -1568,6 +1568,9 @@ it, and engine logs are engine-specific.
 
 ### 11.4 Proof that D3DMetal rendered
 
+> Amended after the wave B review (D-31): game launches are proven by signal 2 alone (D3DMetal mapped in a
+> process of the game), with signal 1 as extra evidence when an engine log provides it; `selftest` still needs both.
+
 `selftest --require-d3dmetal`, `game launch --test` with the d3dmetal backend, and `doctor` all require both
 signals, with no `D3DM_VENDOR_ID`, `D3DM_DEVICE_ID` or `D3DM_DEVICE_DESCRIPTION` set (perf-33):
 1. The reported adapter is the identity on record for that GPTK version in `data/d3dmetal-identity.json`. For

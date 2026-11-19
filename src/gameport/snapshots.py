@@ -29,12 +29,12 @@ def names(root: str, bottle_id: str) -> list[str]:
     """Snapshot names, oldest first (the UTC stamp sorts)."""
     base = folder(root, bottle_id)
     entries = os.listdir(base) if os.path.isdir(base) else []
-    found = [n for n in entries if _NAME.match(n) and os.path.isdir(os.path.join(base, n))]
+    found = [n for n in entries if _NAME.fullmatch(n) and os.path.isdir(os.path.join(base, n))]
     return sorted(found)
 
 
 def new_name(root: str, bottle_id: str, reason: str) -> str:
-    if not _REASON.match(reason):
+    if not _REASON.fullmatch(reason):
         raise ValueError(f"a snapshot reason is lower-case words joined by '-': {reason!r}")
     stem = f"{utc_stamp()}-{reason}"
     name, number = stem, 1
@@ -97,7 +97,7 @@ def restore(state: Any, bottle_id: str, name: str, record: dict[str, Any], *, ke
     the snapshot `keep_current_as`, so nothing is lost; it comes back if the copy fails. Returns name's
     sidecar, read first: the pruning afterwards may remove `name` itself."""
     source = folder(state.root, bottle_id, name)
-    if not _NAME.match(name) or not os.path.isdir(source):
+    if not _NAME.fullmatch(name) or not os.path.isdir(source):
         raise GameportError(
             "NOT_FOUND",
             f"the bottle {bottle_id} has no snapshot {name}",

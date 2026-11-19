@@ -1,10 +1,14 @@
-"""Common Windows dependencies (DESIGN 7.6, D16): `game deps ID list` and `game deps ID add VERB`, which
-game_cmd dispatches here. Only the verbs in data/deps.json are installed, never DirectX setup, mf or
-mf-install. For vcrun2022 the game's own VC_redist installer comes first (compat-38; /install /quiet
-/norestart, min-13), else `winetricks -q VERB` from homebrew/core, run with the bottle's environment plus
-/opt/homebrew/bin on PATH and WINE naming the engine's wine (winetricks finds the wineserver beside it). Each
-install takes a pre-deps snapshot of the prefix and is recorded in the ledger with "restore the snapshot" as
-its undo; a failed one is rolled back, marked failed and reported as DEPENDENCY_FAILED (82) with its log."""
+"""Common Windows dependencies (DESIGN 7.6, D16): `game deps ID list` and `game deps ID add VERB
+[--accept-installer-eula]`, which game_cmd dispatches here. Only the verbs in data/deps.json are installed,
+never DirectX setup, mf or mf-install. For vcrun2022 the game's own VC_redist installer comes first
+(compat-38; /install /quiet /norestart, min-13), else `winetricks -q VERB` from homebrew/core, run with the
+bottle's environment plus /opt/homebrew/bin on PATH and WINE naming the engine's wine (winetricks finds the
+wineserver beside it). A verb whose data names a licence (Microsoft's, for corefonts, vcrun2022 and
+d3dcompiler_47) is installed only after the user accepts it, by typing accept at the prompt or with
+--accept-installer-eula (O2), else NEEDS_INSTALLER_EULA (25); the acceptance goes into state/licenses.json.
+Each install takes a pre-deps snapshot of the prefix and is recorded in the ledger with "restore the
+snapshot" as its undo; a failed one is rolled back, marked failed and reported as DEPENDENCY_FAILED (82)
+with its log."""
 
 from __future__ import annotations
 
@@ -13,15 +17,31 @@ import os
 import re
 from typing import Any
 
-from gameport import bottle, brew, changes, layout, ledger, port_state, rules, snapshots, winerun
+from gameport import (
+    bottle,
+    brew,
+    changes,
+    gptk_license,
+    layout,
+    ledger,
+    port_state,
+    rules,
+    snapshots,
+    winerun,
+)
 from gameport.errors import GameportError
 from gameport.host import CP
+from gameport.log import utc_iso
 
 DATA = "deps.json"
 WINETRICKS_TIMEOUT = 1800.0
 REDIST_TIMEOUT = 900.0
 SEARCH_DEPTH = 6
 SEARCH_ENTRIES = 50_000
+ACCEPT_WORD = "accept"
+LICENSE_FLAG = "--accept-installer-eula"
+LICENSE_KIND = "dependency-license"
+LICENSE_KEYS = ("name", "url", "text")
 
 
 def _data() -> dict[str, Any]:
@@ -73,6 +93,67 @@ def bundled(state: Any, game_id: str, spec: dict[str, Any], arch: str) -> str | 
     return os.path.join(folder, *matching[0].split("/")) if matching else None
 
 
+def license_of(spec: dict[str, Any]) -> dict[str, Any] | None:
+    """The licence a verb comes under ({name, url, text} as data/deps.json has them), or None."""
+    found = spec.get("license")
+    return {key: found.get(key) for key in LICENSE_KEYS} if isinstance(found, dict) else None
+
+
+def _license_lines(spec: dict[str, Any], lic: dict[str, Any]) -> list[str]:
+    lines = [f"{spec['label']} ({spec['verb']}) comes under {lic['name']}."]
+    if lic.get("url"):
+        lines.append(f"Its terms: {lic['url']}")
+    if lic.get("text"):
+        lines.append(f"Its text: {lic['text']}.")
+    return [*lines, "Installing it accepts that licence."]
+
+
+def acceptance(
+    ctx: Any, game_id: str, spec: dict[str, Any], *, flag: bool, own: str | None
+) -> dict[str, Any] | None:
+    """A verb under a licence needs the user's acceptance: --accept-installer-eula, or accept typed at a
+    terminal prompt (O2); otherwise NEEDS_INSTALLER_EULA (25) before anything changes, naming the licence and
+    the command that accepts it. The acceptance goes into state/licenses.json, like every licence the user
+    accepts; the record (None for a verb without a licence) comes back."""
+    lic = license_of(spec)
+    if lic is None:
+        return None
+    verb = spec["verb"]
+    step = {
+        "text": "Read the licence, then type accept at the prompt of "
+        f"`gameport game deps {game_id} add {verb}` in Terminal, or add {LICENSE_FLAG} yourself.",
+        "command": f"gameport game deps {game_id} add {verb} {LICENSE_FLAG}",
+    }
+    data = {"game": game_id, "verb": verb, "license": lic}
+    if flag:
+        via = "flag"
+        ctx.ui.info(f"{lic['name']} is accepted with {LICENSE_FLAG}.")
+    elif not ctx.ui.interactive:
+        message = f"{spec['label']} comes under {lic['name']}; it needs your acceptance, so nothing changed"
+        raise GameportError("NEEDS_INSTALLER_EULA", message, next_step=step, data=data)
+    elif ctx.ui.confirm_word(
+        ACCEPT_WORD, "\n".join(_license_lines(spec, lic)), error_name="NEEDS_INSTALLER_EULA", next_step=step
+    ):
+        via = "prompt"
+    else:
+        message = f"the licence of {spec['label']} was not accepted; nothing was installed"
+        raise GameportError("NEEDS_INSTALLER_EULA", message, next_step=step, data=data)
+    item = {
+        "kind": LICENSE_KIND,
+        "game": game_id,
+        "verb": verb,
+        "license": lic["name"],
+        "url": lic.get("url"),
+        "installer": os.path.basename(own) if own else None,
+        "accepted_at": utc_iso(),
+        "via": via,
+    }
+    path = layout.licenses_json(ctx.state.root)
+    known = gptk_license.acceptances(ctx.state.root)
+    ctx.host.write_json(path, {"schema": gptk_license.SCHEMA, "acceptances": [*known, item]})
+    return item
+
+
 def _status(state: Any, bottle_id: str, verb: str) -> str | None:
     entries = [
         e for e in ledger.changes(state, bottle_id) if e.get("kind") == "deps" and e.get("key") == verb
@@ -91,6 +172,7 @@ def list_deps(ctx: Any, game_id: str) -> dict[str, Any]:
         own = bundled(state, game_id, spec, current.get("arch") or "x86_64")
         folder = port_state.location(state, game_id)["folder"] if own else None
         row = {key: spec[key] for key in ("verb", "label", "when")}
+        row["license"] = license_of(spec)
         row["source"] = "bundled" if own else "winetricks"
         row["bundled"] = os.path.relpath(own, folder).replace(os.sep, "/") if own and folder else None
         row["status"] = _status(state, bottle_id, spec["verb"])
@@ -220,9 +302,10 @@ def _roll_back(
     }
 
 
-def add_dep(ctx: Any, game_id: str, verb: str) -> dict[str, Any]:
-    """`game deps ID add VERB`: one recorded change, refused while the game runs (92) or while another change
-    waits for its verdict (94)."""
+def add_dep(ctx: Any, game_id: str, verb: str, *, accept_license: bool = False) -> dict[str, Any]:
+    """`game deps ID add VERB [--accept-installer-eula]`: one recorded change, refused while the game runs
+    (92) or while another change waits for its verdict (94); a verb under a licence first needs the user's
+    acceptance (accept_license is the flag), else NEEDS_INSTALLER_EULA (25) with nothing changed."""
     spec = _spec(verb)
     state = ctx.state
     bottle_id = bottle.bottle_for_game(state, game_id)
@@ -234,6 +317,7 @@ def add_dep(ctx: Any, game_id: str, verb: str) -> dict[str, Any]:
         own = bundled(state, game_id, spec, current.get("arch") or "x86_64")
         if own is None:
             _winetricks_ready(ctx)
+        accepted = acceptance(ctx, game_id, spec, flag=accept_license, own=own)
         snap = changes.snapshot(ctx, bottle_id, "pre-deps")["snapshot"]
         undo = [{"op": "snapshot", "name": snap}]
         entry = {"kind": "deps", "key": verb, "before": None, "after": "installed", "undo": undo}
@@ -253,6 +337,7 @@ def add_dep(ctx: Any, game_id: str, verb: str) -> dict[str, Any]:
         "change": change["seq"],
         "snapshot": snap,
         "result": ledger.PENDING,
+        "license": accepted,
         "log": log,
         "message": f"{spec['label']} is installed (from {origin}); launch the game to try it",
         "next_step": {

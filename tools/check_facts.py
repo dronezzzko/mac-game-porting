@@ -1,8 +1,9 @@
 """Accuracy gate: every URL, tool environment variable and component version in the shipped files must appear
 verbatim in docs/research/FACTS.md.
 
-Scope: src/, data/, bin/, tools/, .claude/, setup, README.md, CLAUDE.md and docs/*.md (not docs/research/). In
-Python files only strings and comments are read, so identifiers are never mistaken for environment variables.
+Scope: src/, data/, bin/, tools/, .claude/, setup, README.md, CLAUDE.md, THIRD_PARTY.md and docs/*.md (not
+docs/research/). In Python files only strings and comments are read, so identifiers are never mistaken for
+environment variables.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from scan_repo import EXIT_CODES, ROOT, Finding, list_files, load_codes, word_pa
 
 FACTS = "docs/research/FACTS.md"
 SCOPE_DIRS = ("src/", "data/", "bin/", "tools/", ".claude/")
-SCOPE_FILES = ("setup", "README.md", "CLAUDE.md")
+SCOPE_FILES = ("setup", "README.md", "CLAUDE.md", "THIRD_PARTY.md")
 URL = re.compile(r"https?://[^\s<>\"'`)\]|\\]+")
 ENV = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:D3DM|MTL|GST|DXVK|DXMT|ROSETTA|CX|HOMEBREW|DOTNET|XDG)_[A-Za-z0-9_]+|WINE[A-Z0-9_]+)"

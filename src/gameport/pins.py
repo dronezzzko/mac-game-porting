@@ -42,7 +42,7 @@ def _artifact_problems(where: str, row: Any, *, many_urls: bool) -> list[str]:
         problems.append(f"{where} needs https URLs")
     if not isinstance(row.get("size"), int) or isinstance(row.get("size"), bool) or row["size"] <= 0:
         problems.append(f"{where}.size must be a positive whole number")
-    if not isinstance(row.get("sha256"), str) or not SHA256.match(row["sha256"]):
+    if not isinstance(row.get("sha256"), str) or not SHA256.fullmatch(row["sha256"]):
         problems.append(f"{where}.sha256 must be 64 lower-case hex digits")
     return problems
 
@@ -52,7 +52,7 @@ def _runtime_problems(index: int, row: Any) -> list[str]:
     problems = _artifact_problems(where, row, many_urls=True)
     if problems and not isinstance(row, dict):
         return problems
-    if not isinstance(row.get("id"), str) or not RUNTIME_ID.match(row["id"]):
+    if not isinstance(row.get("id"), str) or not RUNTIME_ID.fullmatch(row["id"]):
         problems.append(f"{where}.id must be a lower-case id")
     if not isinstance(row.get("default"), bool):
         problems.append(f"{where}.default must be true or false")

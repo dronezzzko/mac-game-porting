@@ -234,6 +234,31 @@ class LoopTest(Base):
         self.assertEqual((second["kind"], second["fix"]), ("fix", "intro-aside"))
         self.assertEqual(second["command"], f"gameport game fix {GAME} apply intro-aside")
 
+    def test_the_proof_level_of_a_game_launch(self) -> None:
+        """A game proven by D3DMetal in vmmap alone is not called "both proof signals"; one whose engine log
+        names another adapter is unproven for that reason; a run from before the levels keeps its meaning."""
+        base = json.loads(fixture("unity-enlighten-tail")["launch.json"])
+        mapped = {"d3dmetal_images": ["/x/D3DMetal.framework/Versions/A/D3DMetal"], "pids": [70001]}
+        runs = {
+            "images": {**mapped, "images": True, "adapter": None, "level": "images", "proven": True},
+            "other": {**mapped, "images": True, "adapter": False, "level": None, "proven": False},
+            "older": {**mapped, "adapter": "AMD Compatibility Mode", "signals": 2, "proven": True},
+        }
+        found = {}
+        for name, proof in runs.items():
+            write_run(self.w, {"launch.json": json.dumps({**base, "proof": proof})})
+            found[name] = diagnose.diagnose(self.w.ctx, GAME)
+        both = "D3DMetal rendered: both proof signals"
+        self.assertNotIn(both, found["images"]["good"])
+        self.assertIn("D3DMetal rendered: it is mapped in the game", " ".join(found["images"]["good"]))
+        self.assertIn("D3DMetal was loaded in the game", found["other"]["good"])
+        self.assertFalse([g for g in found["other"]["good"] if g.startswith("D3DMetal rendered")])
+        other = "D3DMetal is not proven: the engine log names another adapter"
+        self.assertTrue(found["other"]["symptom"].endswith(other), found["other"]["symptom"])
+        self.assertIn(both, found["older"]["good"])
+        facts = signatures.facts({"proof": runs["older"]})
+        self.assertEqual((facts["proof_level"], facts["d3dmetal_adapter"]), ("two-signal", None))
+
     def test_without_a_launch_it_is_not_found(self) -> None:
         with self.assertRaises(GameportError) as caught:
             diagnose.diagnose(self.w.ctx, GAME)

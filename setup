@@ -85,7 +85,7 @@ usage() {
     "you accept Apple's licence) and Homebrew (adopted when present), then runs bin/gameport setup --stage1." \
     "" \
     "  --dry-run                show the plan (stage 0, then stage 1) and change nothing" \
-    "  --check                  exit 3 if any step would run, 0 if none would" \
+    "  --check                  exit 3 if any step would run, 0 if none would, 13 if only the GPTK image is missing" \
     "  --non-interactive        never prompt: an answer only you can give ends the run with its own exit code" \
     "  --agree-rosetta-license  accept Apple's Rosetta licence without the prompt (type it yourself)" \
     "  --no-homebrew            set up without Homebrew (no winetricks)" \

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import types
 import unittest
 
 from tests.unit.bottlekit import GPTK_ENGINE, NONE_ENGINE
 from tests.unit.portkit import D3D9_32, D3D11, D3D12, UNITY, PortWorld
 
-from gameport import layout
+from gameport import layout, port_plan, selftest_run, store_steam_client
 
 
 class PathFlowTest(unittest.TestCase):
@@ -223,6 +224,25 @@ class PlanTest(unittest.TestCase):
         other = self.p.game({"Game.exe": D3D11}, name="Elsewhere")
         code, env, _ = self.p.port("--plan-only", "--id", "my-game", "--", other)
         self.assertEqual((code, env["name"], env["data"]["id"]), (94, "CONFLICT", "my-game"))
+
+    def test_a_game_never_gets_a_reserved_id(self) -> None:
+        """store-steam is the Steam bottle, and _selftest* the self-tests' bottles and shader-cache owner: a
+        title that slugs to one gets a suffix, and a typed --id that is one is a usage error."""
+        folder = self.p.game({"Game.exe": D3D11}, name="Store Steam")
+        code, env, _ = self.p.port("--plan-only", "--", folder)
+        self.assertEqual((code, env["data"]["id"]), (0, "store-steam-2"), env)
+        derived = types.SimpleNamespace(id=None)
+        self.assertEqual(port_plan.game_id_of(derived, "store steam!"), "store-steam-2")
+        self.assertEqual(port_plan.game_id_of(derived, "_Selftest x"), "selftest-x")
+        for given in ("store-steam", "_selftest", "_selftest-runtime+none", "_selftestgame"):
+            with self.subTest(id=given):
+                code, env, _ = self.p.port("--plan-only", "--id", given, "--", folder)
+                self.assertEqual((code, env["name"]), (2, "USAGE"), env)
+                self.assertIn("reserved", env["message"])
+        self.assertFalse(os.path.exists(layout.bottles_dir(self.p.root)))
+        self.assertEqual(port_plan.RESERVED_IDS, (store_steam_client.BOTTLE,))
+        self.assertTrue(selftest_run.bottle_id("x").startswith(port_plan.RESERVED_PREFIXES))
+        self.assertTrue(selftest_run.CACHE_OWNER.startswith(port_plan.RESERVED_PREFIXES))
 
 
 if __name__ == "__main__":

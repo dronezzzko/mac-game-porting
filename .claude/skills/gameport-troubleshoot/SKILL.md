@@ -93,8 +93,9 @@ of proposal and when to stop. In short:
    it) and the one change: what it changes, why it may help, and that `game undo <id>` reverts it. Ask, header
    "Change": "Apply it (Recommended)" or "Stop here".
 4. After "Apply it", run exactly the proposed command: `game set <id> 'KEY=VALUE'`, `game fix <id> apply <fix>` or
-   `game deps <id> add <verb>`. A check (`selftest media`), a step for the user, a wait or a stop is handled as
-   change-loop.md says.
+   `game deps <id> add <verb>`. A dependency under a licence ends with 25 first: ask about the licence as
+   [references/hands-on.md](references/hands-on.md) says under 25. A check (`selftest media`), a step for the
+   user, a wait or a stop is handled as change-loop.md says.
 
 ### 5. Relaunch and decide
 

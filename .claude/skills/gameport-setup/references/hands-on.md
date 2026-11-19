@@ -82,8 +82,10 @@ through AskUserQuestion (up to four as options, best first; the rest by name thr
 again with the chosen one: `--exe '<relpath>'` for a main executable, or the chosen exact path.
 
 ## 23 NEEDS_VISUAL_CHECK
-The automatic checks passed (the window is up, and on D3DMetal both proof signals were seen), and only a person
-can tell whether the main menu is on screen. Ask what the user sees, then record it with
+The automatic checks passed (the window is up, and on D3DMetal its framework is mapped in the game and the
+game's engine log, if it writes one, names no other adapter), and only a person can tell whether the main menu
+is on screen. The result's `proof.level` says how much was seen: `two-signal` when the engine log also named
+D3DMetal's own adapter, `images` otherwise. Ask what the user sees, then record it with
 `gameport game confirm <id> --main-menu yes` or `gameport game confirm <id> --main-menu no`.
 
 ## 24 NEEDS_OPT_IN
@@ -95,6 +97,16 @@ still only copies from there and never writes to it. In the second case, offer t
 A silent install needs the user's acceptance of the installer's own licence, and gameport has no copy of that
 text before the installer runs. Use the installer's own window, the default. A user who wants silent mode types
 `--silent --accept-installer-eula` in Terminal themselves.
+
+A Windows dependency that comes under a licence (`game deps <id> add <verb>`: Microsoft's for corefonts,
+vcrun2022 and d3dcompiler_47) also stops with 25, before anything is installed. The result's `data.license`
+gives the licence's `name`, and its `url` or where its `text` is when there is one. Ask, header "Licence": what
+the dependency is, the licence's name and URL or text location exactly as the result gives them, and that
+installing it accepts that licence; options "I accept" and "Don't install", none marked as recommended. Only the
+answer "I accept" is acceptance: then run the result's `next_step.command` (the same `game deps` call plus
+`--accept-installer-eula`) with the CLI path and `--json --non-interactive`, and the user approves its
+permission prompt. A timeout, a dismissed question or an unclear answer is a no: nothing is installed, and the
+user can instead run `game deps <id> add <verb>` in Terminal and type `accept` at its prompt.
 
 ## 26 NEEDS_GUI_SESSION
 This step needs the Mac's logged-in desktop: Apple's dialog, a launcher or a game window cannot open over SSH.

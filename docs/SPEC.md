@@ -65,7 +65,7 @@ Each row: one testable statement, the DESIGN section implementing it ("none": se
 | R-BOOT-02 | Stage 0 (`./setup`, `bin/gameport`) assumes nothing a fresh Mac lacks: it is POSIX sh (`#!/bin/sh`, `set -eu`, no bashisms), calls base-OS tools by absolute path only (plat-30), passes `shellcheck -s sh`, `/bin/sh -n` and `/bin/dash -n`, and its tests pass under `/bin/sh`, `/bin/dash` and `/bin/bash` (judge-05, judge-14) | §2.2, §14.2 | A |
 | R-BOOT-03 | Python runs only after the CLT step, found through `xcode-select -p` and never through the `/usr/bin/python3` shim (plat-13); it must be 3.9 or later, uses the standard library only and starts with `-I -B`; `GAMEPORT_PYTHON` may name another Python 3.9+ | §2.2, O1 | A |
 | R-BOOT-04 | Every mutating step runs probe, plan, apply, verify, record, and a step whose probe finds it done and verified is skipped, so a second `./setup` runs no apply and leaves the manifest and the root unchanged apart from its own log and journal | §5.1 | A, B |
-| R-BOOT-05 | `./setup --dry-run` prints stage 0's and stage 1's plans, runs no mutating step and exits 0; `--check` exits 3 while work is pending and 0 when none is | §5.1, §5.5 | A, B |
+| R-BOOT-05 | `./setup --dry-run` prints stage 0's and stage 1's plans, runs no mutating step and exits 0; `--check` exits 3 while work is pending, NEEDS_GPTK_IMAGE (13) when the only pending work is a GPTK import and no image is there, and 0 when none is | §5.1, §5.5, §6.6 | A, B |
 | R-BOOT-06 | In non-interactive mode (`--non-interactive`, or no TTY on stdin) no command prompts or waits for input: each answer it would need ends the run with that answer's own code in 10-26 and the exact command to run | §5.1 | A |
 | R-BOOT-07 | An interrupted run resumes at the first step that is not done; SIGINT detaches images, releases locks, marks the journal and exits 130 (SIGTERM 143) | §5.1 | A |
 | R-BOOT-08 | Setup exits 40 when the Mac is not arm64 or runs macOS older than 15.0 (gptk-28), or when run as root; on macOS 28 or later it warns that Rosetta is kept only for games (plat-19) | §5.5 | A |
@@ -126,7 +126,7 @@ Each row: one testable statement, the DESIGN section implementing it ("none": se
 | ID | Requirement | DESIGN | Tier |
 |---|---|---|---|
 | R-GAME-01 | Bottles are managed with `gameport game list`, `show`, `snapshot`, `restore` and `delete ID`; delete needs a TTY confirmation or `--confirm ID` and otherwise exits 20 | §5.2 | A |
-| R-GAME-02 | `gameport game deps ID add VERB` accepts only the allowlist in `data/deps.json` (corefonts, vcrun2022, d3dcompiler_47, cjkfonts), prefers the game's bundled VC++ installer (compat-38), snapshots the prefix first, records "undo = restore snapshot", exits 82 on failure, and never installs DirectX setup, `mf` or native mfplat (compat-37, unity rec 6) | §7.6 | A, B |
+| R-GAME-02 | `gameport game deps ID add VERB` accepts only the allowlist in `data/deps.json` (corefonts, vcrun2022, d3dcompiler_47, cjkfonts), prefers the game's bundled VC++ installer (compat-38), snapshots the prefix first, records "undo = restore snapshot", exits 82 on failure, and never installs DirectX setup, `mf` or native mfplat (compat-37, unity rec 6); a verb that comes under a licence (Microsoft's, for corefonts, vcrun2022 and d3dcompiler_47; build-98 to build-101) is installed only after the user accepts it as this spec §5.4 says, otherwise it exits 25 with nothing changed | §7.6, O2 | A, B |
 | R-GAME-03 | `gameport game set ID KEY=VALUE` takes exactly one key per call (two give 2) and records before and after in the bottle's ledger; `gameport game undo ID` reverts the last change | §5.2, §9 | A |
 | R-GAME-04 | The settings map as follows: `hud.enabled` to `MTL_HUD_ENABLED=1` (perf-01); `sync` to `WINEMSYNC=1` or unset (perf-18); `d3dmetal.metalfx` to `D3DM_ENABLE_METALFX=1` plus the Read Me's reversible copy of `nvngx.dll` and `nvapi64.dll` into `system32` (gptk-15, gptk-36); `d3dmetal.frame_generation` as this spec §6.1 says; `d3dmetal.raytracing` to `D3DM_SUPPORT_DXR` (gptk-36); `cpu.advertise_avx` to `ROSETTA_ADVERTISE_AVX=1`, off meaning unset (perf-15, perf-16); `windows.version` to `Version` under `AppDefaults\<exe>` (perf-25); `dll_overrides.<dll>` to `AppDefaults\<exe>\DllOverrides` (perf-21) | §9 | A, B |
 | R-GAME-05 | A `D3DM_*` setting is offered only when its name is present in the imported D3DMetal binary | §6.3, §9 | A |
@@ -210,7 +210,7 @@ Each row: one testable statement, the DESIGN section implementing it ("none": se
 | R-LEGAL-02 | No Apple binary, Wine build, installer, disk image or game file is ever committed: the scan fails on any tracked file with NUL bytes or Mach-O, PE, ELF, zip, gzip or `koly` magic, or a name such as `D3DMetal*`, `libd3dshared*`, `*.dylib`, `nvngx*`, `*.exe` or `*.dll` | §14.2 | A |
 | R-LEGAL-03 | Third-party payloads are fetched at install time from their original source (the runtime from its upstream release, Homebrew.pkg from Homebrew's release, SteamSetup.exe from Valve's CDN, llvm-mingw from its release) and never re-hosted; GPTK comes only from the user's own download (gptk-02, gptk rec 9) | §3.1 | A, review |
 | R-LEGAL-04 | Logs, screenshots and other evidence showing game content stay on the Mac and out of git: tool logs live under `<root>`, the repository's evidence and spike folders are git-ignored, and the binary scan rejects tracked images | §4.2, §14.2 | A |
-| R-LEGAL-05 | Accepting a licence (Apple's GPTK licence, Rosetta's, an installer's EULA) is always the user's explicit choice as this spec §5.4 defines, never silent, and `--yes` never accepts one | §5.1, §6.2, O2 | A, review |
+| R-LEGAL-05 | Accepting a licence (Apple's GPTK licence, Rosetta's, an installer's EULA, a Windows dependency's licence) is always the user's explicit choice as this spec §5.4 defines, never silent, and `--yes` never accepts one | §5.1, §6.2, O2 | A, review |
 | R-LEGAL-06 | The README quotes the GPTK licence scope verbatim ("sole purpose of developing, testing, or evaluating video games", §2A, with §2C and §2D; gptk-30 to gptk-32) and gives no legal advice | §13.3 | review |
 | R-LEGAL-07 | `LICENSE` is the MIT licence, THIRD_PARTY.md carries the third-party notices, and Apple's three RTF notices travel with every imported GPTK copy (gptk-31) | §0.5, §2.3, §6.3 | A |
 | R-LEGAL-08 | Code and data are copied only from MIT-licensed sources (SteamDB rules, AWACY, Detect It Easy); Whisky, winecx-gptk, Heroic, legendary, Bottles and Steamless code and AGW, PCGW and ProtonDB data are cited as facts only (compat-49, compat rec 2, rt-17) | §3.3 | review |
@@ -368,16 +368,21 @@ failed, the evidence, one next step and a `README.md#exit-NN` anchor; `--json` g
 
 - **The CLI** accepts a licence only at a TTY prompt or through an explicit flag: `accept` typed at the GPTK prompt
   or `--accept-gptk-license`; `yes` at the Rosetta prompt or `--agree-rosetta-license`; an installer's own window,
-  or `--accept-installer-eula` with `--silent` (25 without it). Nothing else accepts; `--yes` never does.
+  or for `--silent`, `accept` typed at the CLI's prompt or `--accept-installer-eula` (25 without either, DESIGN
+  §7.5); a Windows dependency's licence, `accept` typed at the `game deps … add` prompt or
+  `--accept-installer-eula` (25 without either). Nothing else accepts; `--yes` never does.
 - **A skill** may pass one of those flags only after the user explicitly accepts in that session through
   AskUserQuestion, having been shown the licence scope and the path of the full text (for GPTK,
-  `gameport gptk license <dmg>` writes it to `<root>/cache/gptk-license-<sha>.txt` and returns the path and sha256).
+  `gameport gptk license <dmg>` writes it to `<root>/cache/gptk-license-<sha>.txt` and returns the path and sha256;
+  for a dependency, the 25 result's `data.license` gives the licence's name and its URL or where its text is).
   A timeout or an unclear answer is never acceptance; `allowed-tools` never pre-approves a licence flag (R-SKILL-05).
 - **No deny rule** blocks the licence flags (O2, O4); the two rules above are the guards, and an ask rule makes Claude Code
   show the exact command for approval before any licence flag runs (R-SKILL-13, build-97). The user authorized flag
   acceptance for test runs on the target Mac (O2, PROGRESS).
-- **Records.** Each acceptance goes into `state/licenses.json` with the licence text's sha256, the image's sha256,
-  the time and `via` ("prompt" or "flag"). Each new image asks again, and a changed text hash is called out.
+- **Records.** Each acceptance goes into `state/licenses.json` with the time and `via` ("prompt" or "flag"): for
+  GPTK with the licence text's sha256 and the image's sha256, for an installer's EULA with the installer's sha256,
+  for a dependency with its verb and the licence's name. Each new image asks again, and a changed text hash is
+  called out; each dependency install asks again.
 - **The GPTK text shown** is the image's embedded licence agreement, identical to `License.rtf` (gptk-29, judge-13),
   never an Apache-2.0 file a full-toolkit image may hold (gptk-07, unverified); hdiutil mounted it silently (plat-32).
 - **Apple's own panels.** The CLT licence is accepted in Apple's dialog (plat-14). The Rosetta install runs with sudo

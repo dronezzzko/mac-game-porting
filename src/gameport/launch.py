@@ -4,10 +4,11 @@ launch_game() runs the preflight, starts the game with Host.spawn in its own ses
 and writes a per-launch log folder. Then, by mode:
 - plain (`game launch ID`): returns after a short check that the game did not stop at once;
 - --test / --diagnose: watches the bottle until the game's window is up (and, with --diagnose, captures
-  windows, processes and vmmap at t+30 s and t+90 s), takes the two-signal D3DMetal proof, and returns while
-  the game keeps running: NEEDS_VISUAL_CHECK (23) when every automatic check passed, LAUNCH_FAILED (83) when
-  it exited early or showed no window by the deadline, RENDER_UNPROVEN (84) when D3DMetal is required but not
-  proven;
+  windows, processes and vmmap at t+30 s and t+90 s), takes the D3DMetal proof (proof.game_verdict: D3DMetal
+  mapped in the game, with the adapter in its engine log as evidence), and returns while the game keeps
+  running: NEEDS_VISUAL_CHECK (23) when every automatic check passed, LAUNCH_FAILED (83) when it exited early
+  or showed no window by the deadline, RENDER_UNPROVEN (84) when D3DMetal is required but no D3DMetal image
+  is mapped in a process running the game, or its engine log names another adapter;
 - --from-launcher: waits until the game and the bottle's wineserver are gone, then alerts when it ran less
   than 30 s or a failure signature matched. The D3DMetal shader-cache folder is listed before each launch and
   its new entries recorded when the launch, `game stop` or the next launch looks again. stop_game() sends
@@ -33,12 +34,15 @@ SHORT_RUN_SECONDS = 30.0
 STOP_TIMEOUT = 30.0
 IDLE_WAIT = 30.0
 STDERR, STDOUT = "wine.log", "stdout.log"
+PROOF_KEYS = (
+    "proven", "level", "images", "adapter", "adapter_name", "device_id", "signals", "d3dmetal_images",
+    "reasons",
+)  # fmt: skip
 
 
 def _summary(session: Session) -> dict[str, Any]:
     proof = session.proof or {}
     run = redact(session.plan.run, session.ctx.home)
-    keys = ("signals", "proven", "adapter", "device_id", "d3dmetal_images", "reasons")
     return {
         "game": session.game_id,
         "bottle": session.record["id"],
@@ -46,7 +50,7 @@ def _summary(session: Session) -> dict[str, Any]:
         "pid": session.process.pid,
         "running": session.process.poll() is None,
         "window": session.facts.get("window"),
-        "proof": {k: proof.get(k) for k in keys} if proof else None,
+        "proof": {k: proof.get(k) for k in PROOF_KEYS} if proof else None,
         "signatures": session.facts.get("signatures", []),
         "notices": session.facts.get("notices", []),
     }
@@ -67,15 +71,23 @@ def _finish(session: Session, before: list[str]) -> None:
     session.save(signatures=signatures.failures(session.plan.run, session.ctx.home))
 
 
+def _diagnose_step(game_id: str) -> dict[str, str]:
+    """The next step of a failed launch, with the game's own id (exit-codes.json says `<id>`)."""
+    command = f"gameport game diagnose {game_id}"
+    return {"text": f"Run `{command}`.", "command": command}
+
+
 def _verdict(session: Session) -> GameportError:
     data = _summary(session)
     title, game_id = session.title, session.game_id
     end = session.facts.get("exit")
     matched = ", ".join(data["signatures"]) or "no known failure signature"
+    step = _diagnose_step(game_id)
     if end:
         return GameportError(
             "LAUNCH_FAILED",
             f"{title} exited after {end['after_s']:.0f} s (code {end['rc']}); {matched}",
+            next_step=step,
             data=data,
         )
     if session.window is None:
@@ -83,14 +95,16 @@ def _verdict(session: Session) -> GameportError:
             "LAUNCH_FAILED",
             f"{title} showed no window within {session.elapsed():.0f} s and is still running ({matched}); "
             f"`gameport game stop {game_id}` ends it",
+            next_step=step,
             data=data,
         )
     if session.plan.requires_d3dmetal and not (session.proof or {}).get("proven"):
-        proof = session.proof or {}
-        found = f"{proof.get('signals', 0)} of 2 proof signals" if proof else "no proof was taken"
-        reasons = "; ".join(proof.get("reasons") or [found])
+        reasons = "; ".join((session.proof or {}).get("reasons") or ["no proof was taken"])
         return GameportError(
-            "RENDER_UNPROVEN", f"{title} is running, but D3DMetal is not proven: {reasons}", data=data
+            "RENDER_UNPROVEN",
+            f"{title} is running, but D3DMetal is not proven: {reasons}",
+            next_step=step,
+            data=data,
         )
     return GameportError(
         "NEEDS_VISUAL_CHECK",
@@ -162,7 +176,10 @@ def _spawn(session: Session) -> None:
         host.append_text(os.path.join(plan.run, STDERR), f"gameport could not start wine: {exc}\n")
         session.save(exit={"rc": None, "after_s": 0.0}, spawn_error=str(exc))
         raise GameportError(
-            "LAUNCH_FAILED", f"wine could not be started: {exc}", data=_summary_safe(session)
+            "LAUNCH_FAILED",
+            f"wine could not be started: {exc}",
+            next_step=_diagnose_step(session.game_id),
+            data=_summary_safe(session),
         ) from exc
     session.started = _now()
     session.save(pid=session.process.pid, started_at=utc_iso())

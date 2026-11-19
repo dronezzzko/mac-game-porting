@@ -85,7 +85,8 @@ LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
     ("game undo", "undo the last change", ("id",), None),
     ("game fix", "list, apply or revert a reversible file fix",
      ("id", "action:list|apply|revert", "target?"), None),
-    ("game deps", "list or add a Windows dependency", ("id", "action:list|add", "target?"), None),
+    ("game deps", "list or add a Windows dependency",
+     ("id", "action:list|add", "target?", "--accept-installer-eula"), None),
     ("game diagnose", "explain the last launch and propose one change", ("id", "--run latest|UTC"), None),
     ("game confirm", "record what you saw on screen", ("id", "--main-menu yes|no!"), None),
     ("game recipe", "show or export the game's recipe", ("id", "--export [FILE]"), None),
@@ -249,8 +250,10 @@ def _validate(ns: argparse.Namespace) -> None:
         raise _usage("--verbose and --quiet cannot be combined", prog)
     if hasattr(ns, "confirm") and ns.confirm is None:
         ns.confirm = []
-    if getattr(ns, "accept_installer_eula", False) and not getattr(ns, "silent", False):
+    if getattr(ns, "accept_installer_eula", False) and hasattr(ns, "silent") and not ns.silent:
         raise _usage("--accept-installer-eula only goes with --silent", prog)
+    if leaf == ("game", "deps") and ns.accept_installer_eula and ns.action != "add":
+        raise _usage("--accept-installer-eula only goes with add", prog)
     if leaf == ("game", "set"):
         key, sep, value = ns.assignment[0].partition("=")
         if len(ns.assignment) != 1:

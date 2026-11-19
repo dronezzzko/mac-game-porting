@@ -8,6 +8,10 @@ variable set (wineenv never writes one, perf-33).
    D3DMetal.framework/Versions/A/D3DMetal from this bottle's engine (spike-113, perf-31). Every matching PID
    is checked, because `pgrep -f` can return the loader's PID first (spike-166).
 
+capture() takes both; the self-test needs both. A game reports its adapter only in an engine log, and many
+games write none, so game_verdict() proves a game launch by signal 2 alone and keeps signal 1 as evidence:
+the adapter its engine log names must not be another one (the Mac's own GPU from DXVK or vkd3d, for example).
+
 A mapped libd3dshared, "builtin" in +loaddll output and D3DM log lines are not proof (perf-30, spike-117).
 """
 
@@ -217,6 +221,87 @@ def _adapter_signal(
     return False, f"GPTK {gid} is not in data/gptk-adapter-identity.json; run selftest --negative-control"
 
 
+def _images_reason(pids: list[int], images: list[str], image_name: str, eid: str | None) -> str:
+    """Why signal 2 is missing, or '' when D3DMetal is mapped."""
+    if not pids:
+        return f"no process named {image_name} was running"
+    if images:
+        return ""
+    where = ", ".join(str(p) for p in pids)
+    return f"vmmap showed no {image_marker()}" + (f" from {eid}" if eid else "") + f" in pid {where}"
+
+
+def _engine_gptk(eid: str | None) -> str | None:
+    """The GPTK id of an engine id; '' when no engine id is known, None for a +none engine."""
+    if not eid:
+        return ""
+    try:
+        return layout.split_engine_id(eid)[1]
+    except ValueError:
+        return ""
+
+
+def adapter_evidence(
+    observed: dict[str, Any], identity: dict[str, Any] | None, eid: str | None, overrides: list[str]
+) -> tuple[bool | None, str]:
+    """Signal 1 as evidence for a game: True when the adapter its engine log names is D3DMetal's identity on
+    record, False when it names another adapter (on a GPTK version not on record: the Mac's own GPU, which
+    every path without D3DMetal reports), None when there is nothing to judge: no adapter, a D3DM_* identity
+    variable in the environment, or the name alone matching without an id to compare. Then the reason."""
+    name = observed.get("adapter")
+    if overrides:
+        return None, f"{', '.join(overrides)} set: the adapter in the engine log proves nothing"
+    if not name:
+        return None, "the game wrote no adapter to an engine log, so only D3DMetal in vmmap counts"
+    shown = f"{name!r}" + (f" (vendor {observed['vendor_id']})" if observed.get("vendor_id") else "")
+    gid = _engine_gptk(eid)
+    if gid is None:
+        return False, f"the engine {eid} carries no GPTK, so the adapter {shown} is not D3DMetal's"
+    if identity is not None:
+        if same_identity(observed, identity):
+            return True, ""
+        if _differs(observed, identity):
+            return False, f"the engine log names the adapter {shown}, not D3DMetal's {identity['adapter']!r}"
+        return None, f"the engine log names {shown} with no vendor or device id to compare"
+    apple = mac_vendor()
+    if apple is not None and _hex(observed.get("vendor_id")) == apple:
+        return False, f"the engine log names the adapter {shown}: the Mac's own GPU, not D3DMetal"
+    version = f"GPTK {gid}" if gid else "this engine's GPTK version"
+    return None, f"{version} has no adapter identity on record to compare {shown} with"
+
+
+def game_verdict(result: dict[str, Any]) -> dict[str, Any]:
+    """The proof of a game launch from capture()'s result. `proven` when D3DMetal from the bottle's engine is
+    mapped in a process running the game (`images`) and the adapter its engine log names, if it names one,
+    is not another adapter (`adapter` True, False or None, see adapter_evidence). `level` is "two-signal"
+    when that adapter is D3DMetal's identity too, "images" when D3DMetal in vmmap is the proof, and None when
+    D3DMetal is not proven. `adapter_name`, `vendor_id` and `device_id` are what the engine log named."""
+    observed = {key: result.get(key) for key in IDENTITY_KEYS}
+    eid = result.get("engine")
+    pids, found = list(result.get("pids") or []), list(result.get("d3dmetal_images") or [])
+    overrides = list(result.get("overrides") or [])
+    adapter, why = adapter_evidence(observed, result.get("expected"), eid, overrides)
+    images = bool(found)
+    proven = images and adapter is not False
+    missing = _images_reason(pids, found, str(result.get("image") or "the game"), eid)
+    reasons = [text for text in (missing, why) if text]
+    return {
+        **{key: result.get(key) for key in ("bottle", "engine", "image", "checked_pids", "expected")},
+        "pids": pids,
+        "d3dmetal_images": found,
+        "other_d3dmetal_images": list(result.get("other_d3dmetal_images") or []),
+        "adapter_name": observed["adapter"],
+        "vendor_id": observed["vendor_id"],
+        "device_id": observed["device_id"],
+        "images": images,
+        "adapter": adapter,
+        "signals": int(images) + int(adapter is True),
+        "level": ("two-signal" if adapter else "images") if proven else None,
+        "proven": proven,
+        "reasons": reasons,
+    }
+
+
 def capture(
     ctx: Any,
     bottle_id: str,
@@ -250,12 +335,8 @@ def capture(
     overrides = sorted(set(env or {}) & set(never_set()))
     if overrides:
         adapter_ok, adapter_why = False, f"{', '.join(overrides)} set: the reported adapter proves nothing"
-    reasons = [adapter_why] if adapter_why else []
-    if not pids:
-        reasons.append(f"no process named {image_name} was running")
-    elif not images:
-        where = ", ".join(str(p) for p in pids)
-        reasons.append(f"vmmap showed no {image_marker()} from {eid} in pid {where}")
+    missing = _images_reason(pids, images, image_name, eid)
+    reasons = [text for text in (adapter_why, missing) if text]
     signals = int(adapter_ok) + int(bool(images))
     return {
         "bottle": bottle_id,
@@ -267,6 +348,7 @@ def capture(
         "other_d3dmetal_images": other,
         **{key: observed.get(key) for key in IDENTITY_KEYS},
         "expected": identity,
+        "overrides": overrides,
         "signal_adapter": adapter_ok,
         "signal_images": bool(images),
         "signals": signals,

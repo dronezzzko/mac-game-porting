@@ -50,7 +50,7 @@ def _map_problems(key: str, spec: dict[str, Any], values: list[str]) -> list[str
         for value, effect in (spec.get(name) or {}).items():
             if value != TEMPLATE_MARK and value not in values:
                 found.append(f"{key}: {name} names the value {value!r}, which it does not accept")
-            if name.endswith("env") and not all(_VAR.match(var) for var in effect):
+            if name.endswith("env") and not all(_VAR.fullmatch(var) for var in effect):
                 found.append(f"{key}: {name} holds a bad variable name")
             if name == "reg" and any(
                 item.get("type") not in REG_TYPES or not item.get("name") for item in effect
@@ -118,7 +118,7 @@ def key_spec(key: str) -> tuple[str, dict[str, Any]]:
         if name.endswith(TEMPLATE_MARK) and raw.lower().startswith(prefix):
             item = raw[len(prefix) :].lower()
             item = item[:-4] if item.endswith(".dll") else item
-            if _DLL.match(item):
+            if _DLL.fullmatch(item):
                 return prefix + item, spec
     close = difflib.get_close_matches(raw, list(table), n=3)
     hint = f" Did you mean {', '.join(close)}?" if close else ""

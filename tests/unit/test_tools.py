@@ -538,6 +538,15 @@ class CheckFactsTest(ToolTest):
         self.write("docs/research/notes.md", "https://example.com/unlisted WINEDEBUG\n")
         self.assert_clean("check_facts.py")
 
+    def test_third_party_md_is_in_scope(self) -> None:
+        self.write("THIRD_PARTY.md", "# Third-party\n\n| ruff 0.17.5 | https://example.com/tool.tar.gz |\n")
+        self.assert_clean("check_facts.py")
+        self.write("THIRD_PARTY.md", "# Third-party\n\n| shfmt v9.9.9 | https://example.com/unlisted |\n")
+        out = self.assert_finds(
+            "check_facts.py", "THIRD_PARTY.md:3: [facts] URL https://example.com/unlisted"
+        )
+        self.assertIn("THIRD_PARTY.md:3: [facts] version 9.9.9 (shfmt)", out)
+
     def test_only_the_two_verbatim_vendored_files_are_out_of_scope(self) -> None:
         self.write("data/rules/awacy-games.json", '{"url": "https://example.com/vendored"}\n')
         self.write("data/rules/steamdb-rules.ini", "Url = https://example.com/vendored-ini\n")

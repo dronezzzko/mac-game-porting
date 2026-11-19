@@ -39,7 +39,7 @@ CONFIG_DEFAULTS: dict[str, Any] = {
     "no_gptk": False,
     "no_homebrew": False,
 }
-_ID = re.compile(r"^[a-z0-9_][a-z0-9._+-]{0,127}$")
+_ID = re.compile(r"[a-z0-9_][a-z0-9._+-]{0,127}")
 
 
 def expand_home(path: str, home: str) -> str:
@@ -60,7 +60,8 @@ def default_root(home: str) -> str:
 
 
 def valid_id(value: str) -> bool:
-    return bool(_ID.match(value or ""))
+    """The whole value is an id: fullmatch, so a trailing newline is never part of a valid one."""
+    return bool(_ID.fullmatch(value or ""))
 
 
 @dataclass

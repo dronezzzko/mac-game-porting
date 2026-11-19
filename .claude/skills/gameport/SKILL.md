@@ -63,8 +63,10 @@ that CLI call with `--json --non-interactive`.
 8. **Licences and deletions belong to the user.** Pass `--accept-gptk-license` only as
    [references/gptk-import.md](references/gptk-import.md) describes: after the user, in this session, chose
    "I accept" in an AskUserQuestion that showed the licence scope and the path of its full text. Never pass
-   `--accept-installer-eula`: gameport has no installer licence text to show, so the user accepts it in the
-   installer's own window. This skill never deletes on its own: a bottle holds the game's saved games. Only when the
+   `--accept-installer-eula` to `port`: gameport has no installer licence text to show, so the user accepts it in
+   the installer's own window. A dependency's licence (`game deps` ending with 25) is the one exception: pass the
+   flag only as [references/hands-on.md](references/hands-on.md) says under 25, after the user's "I accept".
+   This skill never deletes on its own: a bottle holds the game's saved games. Only when the
    user asks for a deletion, pass `--confirm <id>`, and only after the explicit yes to an AskUserQuestion that names
    exactly what is deleted. A timeout, a dismissed question or an unclear answer is a no; then give the exact
    Terminal command.
@@ -136,7 +138,8 @@ Use exactly the options of the approved plan. Note the game id the result gives.
 A windowed test launch with full diagnostics; when it returns, the game may still be running.
 - **0 or 23**: ask, header "Screen", "What do you see in the game window?": "Main menu", "Black screen", "It closed
   or crashed", "Something else". "Main menu": step 6. Anything else: step 5.
-- **83 or 84**: say what the result found (no window, an early exit, D3DMetal not proven), then step 5.
+- **83 or 84**: say what the result found (no window, an early exit, or D3DMetal not proven: not mapped in the
+  game, or another adapter in its engine log), then step 5.
 - **12, 13, 26, 92**: the hands-on or busy step it names, then launch again.
 
 ### 5. One change at a time
@@ -148,7 +151,8 @@ proposal and when to stop.
 3. Explain the matched signature and the one change in plain words, then ask, header "Change": "Apply it
    (Recommended)" or "Stop here".
 4. After "Apply it", run exactly the proposed command: `game set <id> 'KEY=VALUE'`, `game fix <id> apply <fix>` or
-   `game deps <id> add <verb>`. These are not pre-approved; the user also approves the permission prompt.
+   `game deps <id> add <verb>`. These are not pre-approved; the user also approves the permission prompt. A
+   dependency under a licence ends with 25 first: ask as references/hands-on.md says under 25.
 5. Launch again with the same command as the first launch, then ask "What do you see now?": "Main menu", "Better,
    not there yet", "Same as before", "Worse".
 6. "Main menu": `game confirm <id> --main-menu yes` keeps the change; go to Finish. "Better, not there yet":

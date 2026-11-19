@@ -25,8 +25,12 @@ from gameport import (
 )
 from gameport.errors import GameportError
 from gameport.log import redact, utc_iso
+from gameport.selftest_run import BOTTLE_PREFIX, CACHE_OWNER
 from gameport.state import valid_id
+from gameport.store_steam_client import BOTTLE as STEAM_BOTTLE
 
+RESERVED_IDS = (STEAM_BOTTLE,)
+RESERVED_PREFIXES = (CACHE_OWNER, BOTTLE_PREFIX)
 COPY_MARGIN = 2 * 1024**3
 OTHER_VOLUME_FACTOR = 1.1
 DEFAULT_TIMEOUT = 3600
@@ -162,15 +166,30 @@ def title_of(args: Any, kind: str, report: dict[str, Any], source_folder: str, f
     return os.path.basename(source_folder.rstrip("/")) or "game"
 
 
+def reserved_id(game_id: str) -> bool:
+    """The Steam bottle's id, and the self-test bottles' and shader-cache owner's `_selftest` prefix."""
+    return game_id in RESERVED_IDS or game_id.startswith(RESERVED_PREFIXES)
+
+
 def game_id_of(args: Any, title: str) -> str:
+    """--id as given (USAGE when it is invalid or reserved), else the title's slug; a slug that is reserved
+    gets a suffix, store-steam-2, so a game never takes the Steam bottle or a self-test's name."""
     if args.id:
         if not valid_id(args.id):
             raise GameportError(
                 "USAGE",
                 f"{args.id!r} is not a valid game id: use lower-case letters, digits, '.', '_', '+' or '-'",
             )
+        if reserved_id(args.id):
+            raise GameportError(
+                "USAGE",
+                f"{args.id!r} is reserved for gameport's own bottles (the Steam route and the self-tests); "
+                "choose another --id",
+                next_step={"text": f"Port it with another id, for example --id {args.id.lstrip('_')}-2."},
+            )
         return str(args.id)
-    return slug(title) or "game"
+    found = slug(title) or "game"
+    return f"{found}-2" if reserved_id(found) else found
 
 
 def _main(report: dict[str, Any]) -> dict[str, Any] | None:

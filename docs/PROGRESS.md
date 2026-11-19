@@ -1,7 +1,7 @@
 # Progress snapshot (resume point)
 
-Updated 2026-11-19. Stage: 2 (build, wave B running). Branch: gameport-v1 (477d139 scaffold, 1d195c6 layout,
-f1fd9a4 wave A + integration fixes).
+Updated 2026-11-19. Stage: 2 done (make verify green) -> integration fixes -> Tier B. Branch gameport-v1
+(477d139 scaffold, 1d195c6 layout, f1fd9a4 wave A, afaf27a FACTS, cc47c43 wave B).
 
 ## Goal
 `gameport` repo: one-command Mac setup + Claude Code skills that take a Windows game the user owns (given
@@ -51,11 +51,15 @@ by path) to a Finder launcher on Wine + Apple D3DMetal (GPTK 4). Requirements + 
   "GOG Galaxy Notifications Renderer.exe" (2026-11-16, not mine). Detach .spike/mnt/gptk-probe.
 
 ## Running
-- Wave B workflow wf_6394ad70-2d1 (task wsehp8yar): B1 port/installer/deps, B2 game lifecycle (game_cmd, launch,
-  launcher, recipe, diagnose, fixes), B3 selftest/helpers/proof/store_steam + tools/verify-hw.sh, B4 setup_cmd/
-  doctor/uninstall/crossover detection, B5 README/CLAUDE.md/THIRD_PARTY.md/docs/ACCEPTANCE.md; each + a reviewer.
-- FACTS curator agent (background): adds build-NN rows for wave A values to docs/research/FACTS.md only.
-- Wave A green at commit: lint, unit 655, stage0 174/174, skills, testprogs. docs/scans wait for wave B.
+- Integration agent (background): proof for games without engine logs (images = proof), dependency licences need
+  explicit acceptance, read-only sources -> writable copy, reserved ids, valid_id fullmatch, game delete removes the
+  port record, 83/84 next steps, README half of test_exit_codes_consistent, THIRD_PARTY.md in check_facts, SPEC wording.
+
+## Open user items (asked ~03:xx 2026-11-19, timed out: re-ask when the user is back)
+- Screen Recording for Ghostty: still false -> main-menu screenshot waits.
+- Steam silent install (accept Valve's installer terms) vs window mode: NOT accepted (timeout != consent).
+- GPTK import needs the user to approve the Claude Code ask prompt for --accept-gptk-license (D-18); the user's
+  earlier "Yes, for test runs here" still stands, the prompt is the extra confirmation.
 
 ## Next step
 Curator done -> commit FACTS.md. Wave B done -> integrate (cli flags requested, FACTS rows for wave B values,

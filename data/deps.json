@@ -1,6 +1,6 @@
 {
   "schema": "gameport.deps/1",
-  "about": "The Windows dependencies `gameport game deps <id> add VERB` may install (DESIGN 7.6, DECISIONS D-16): winetricks verbs from homebrew/core, with the game's own Visual C++ installer used first when it ships one. Every install takes a snapshot of the prefix first and is undone by restoring it. Nothing outside this list is installed.",
+  "about": "The Windows dependencies `gameport game deps <id> add VERB` may install (DESIGN 7.6, DECISIONS D-16): winetricks verbs from homebrew/core, with the game's own Visual C++ installer used first when it ships one. Every install takes a snapshot of the prefix first and is undone by restoring it. Nothing outside this list is installed. A verb with a `license` comes under someone else's licence: `add` installs it only after the user accepts that licence, typing accept at the prompt or passing --accept-installer-eula (otherwise NEEDS_INSTALLER_EULA, 25), and records the acceptance in state/licenses.json. cjkfonts installs open-licensed fonts (build-102), so it needs none.",
   "winetricks": {
     "program": "/opt/homebrew/bin/winetricks",
     "args": ["-q"],
@@ -12,12 +12,22 @@
       "verb": "corefonts",
       "label": "Microsoft core fonts (Arial, Courier New, Times New Roman)",
       "when": "by default in store bottles; otherwise when text is missing or drawn in the wrong font",
+      "license": {
+        "name": "Microsoft's End-User License Agreement for its TrueType core fonts",
+        "text": "inside each font installer winetricks downloads, such as arial32.exe",
+        "facts": ["build-98", "build-99"]
+      },
       "facts": ["stores-41", "stores-42", "stores-43"]
     },
     {
       "verb": "vcrun2022",
       "label": "Visual C++ 2015-2022 runtime",
       "when": "a missing VCRUNTIME140.dll or MSVCP140.dll",
+      "license": {
+        "name": "the Microsoft Software License Terms of the Visual C++ Redistributable",
+        "url": "https://aka.ms/VCRedistLicense",
+        "facts": ["build-98", "build-100"]
+      },
       "bundled": {
         "redist": "vcredist",
         "arch_names": {"x86_64": "x64", "i386": "x86"},
@@ -30,6 +40,11 @@
       "verb": "d3dcompiler_47",
       "label": "Direct3D shader compiler (d3dcompiler_47.dll)",
       "when": "a missing d3dcompiler_47.dll",
+      "license": {
+        "name": "Microsoft's terms for its d3dcompiler_47.dll (copyright Microsoft Corporation, all rights reserved)",
+        "text": "none comes with the copy winetricks downloads from Mozilla's fxc2 repository",
+        "facts": ["build-98", "build-101"]
+      },
       "facts": ["stores-43"]
     },
     {

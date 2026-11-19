@@ -1,8 +1,9 @@
 """Copy mode and in-place mode (DESIGN 7.4). A copy is `cp -c -R` (an APFS clone on the root's volume, else
 a real copy, rel-09) into prefix/drive_c/Games/<Folder>.partial, checked by file count and bytes
-(SOURCE_CHANGED, 36) and with --verify-copy by sha256 on both sides (COPY_VERIFY_FAILED, 89), then renamed
-into place. A full disk part-way is DISK_SPACE (44) with the partial copy removed. In place, dosdevices/g:
-points at the source. Nothing here writes to the source: it is only read."""
+(SOURCE_CHANGED, 36) and with --verify-copy by sha256 on both sides (COPY_VERIFY_FAILED, 89), made writable
+for the user (cp keeps a read-only source's modes, and games write next to their program), then renamed into
+place. A full disk part-way is DISK_SPACE (44) with the partial copy removed. In place, dosdevices/g: points
+at the source. Nothing here writes to the source: it is only read."""
 
 from __future__ import annotations
 
@@ -90,6 +91,7 @@ def copy_game(ctx: Any, record: dict[str, Any]) -> dict[str, Any]:
             raise _changed(want, got, state.home, source)
         if record.get("verify_copy"):
             _verify(ctx, source, partial, set(left_out))
+        host.chmod_tree_user_writable(partial)
         host.rename(partial, final)
         record["copy"] = {
             **want,

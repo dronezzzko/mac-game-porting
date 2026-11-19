@@ -35,7 +35,7 @@ _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _check(label: str, key: str, value: str) -> None:
-    if not isinstance(key, str) or not _NAME.match(key):
+    if not isinstance(key, str) or not _NAME.fullmatch(key):
         raise ValueError(f"{label} environment: {key!r} is not a variable name")
     if not isinstance(value, str) or "\0" in value:
         raise ValueError(f"{label} environment: the value of {key} must be a string without NUL")

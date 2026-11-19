@@ -96,14 +96,38 @@ class CommandTest(unittest.TestCase):
             peers, "list_deps", lambda ctx, game: calls.append(("list", game)) or {"deps": []}
         )
         adding = mock.patch.object(
-            peers, "add_dep", lambda ctx, game, verb: calls.append(("add", game, verb)) or {}
+            peers,
+            "add_dep",
+            lambda ctx, game, verb, **options: calls.append(("add", game, verb, options)) or {},
         )
         with listing, adding:
             self.assertEqual(self.w.cli("--json", "game", "deps", GAME, "list")[0], 0)
             self.assertEqual(self.w.cli("--json", "game", "deps", GAME, "add", "vcrun2022")[0], 0)
-        self.assertEqual(calls, [("list", GAME), ("add", GAME, "vcrun2022")])
+            flag = ("--accept-installer-eula",)
+            self.assertEqual(self.w.cli("--json", "game", "deps", GAME, "add", "corefonts", *flag)[0], 0)
+        self.assertEqual(
+            calls,
+            [
+                ("list", GAME),
+                ("add", GAME, "vcrun2022", {"accept_license": False}),
+                ("add", GAME, "corefonts", {"accept_license": True}),
+            ],
+        )
         code, env, _ = self.w.cli("--json", "game", "deps", GAME, "add")
         self.assertEqual(code, 2)
+        code, env, _ = self.w.cli("--json", "game", "deps", GAME, "list", "--accept-installer-eula")
+        self.assertEqual((code, env["message"]), (2, "game deps: --accept-installer-eula only goes with add"))
+
+    def test_a_dependency_licence_needs_the_flag_or_the_prompt(self) -> None:
+        """Through the CLI without a terminal: 25 with the exact command that accepts the licence."""
+        brew = ["/opt/homebrew/bin/brew", "list", "--versions", "winetricks"]
+        self.w.host.add(brew, stdout="winetricks 20260125\n")
+        code, env, _ = self.w.cli("--json", "--non-interactive", "game", "deps", GAME, "add", "corefonts")
+        self.assertEqual((code, env["name"]), (25, "NEEDS_INSTALLER_EULA"))
+        expected = f"gameport game deps {GAME} add corefonts --accept-installer-eula"
+        self.assertEqual(env["next_step"]["command"], expected)
+        self.assertIn("TrueType core fonts", env["data"]["license"]["name"])
+        self.assertEqual(ledger.changes(self.w.state, GAME), [])
 
     def test_snapshot_and_restore(self) -> None:
         code, env, _ = self.w.cli("--json", "game", "snapshot", GAME)

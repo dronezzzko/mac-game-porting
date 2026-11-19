@@ -78,14 +78,16 @@ two-factor code.
 | [20](#exit-20) | a deletion or an uninstall needs confirming | run it in Terminal and type the confirmation word |
 | [21](#exit-21), [22](#exit-22), [24](#exit-24) | a path, a choice or an opt-in is needed | answer the question the skill asks |
 | [23](#exit-23) | only a person can tell whether the main menu is on screen | look at the game window and say what you see |
-| [25](#exit-25) | a silent install needs the installer's licence | use the installer's own window (the default) |
+| [25](#exit-25) | a silent install, or a Windows dependency under Microsoft's licence (corefonts, vcrun2022, d3dcompiler_47), needs your acceptance of that licence | use the installer's own window (the default); for a dependency, type `accept` at the prompt of `bin/gameport game deps <id> add <verb>`, which names the licence |
 | [26](#exit-26) | a step needs the Mac's desktop session | run it on the Mac itself, not over SSH |
 
-Licences stay your choice. The tool accepts Apple's GPTK licence, Rosetta's licence or an installer's licence
-only at its own prompt in Terminal or through a flag that names it. A Claude Code skill passes such a flag only
-after you choose "I accept" in a question that showed the licence scope and the path of its full text; a
-timeout or an unclear answer never counts. Deleting a game or uninstalling follows the same rule, and `--yes`
-approves a plan, never a licence or a deletion.
+Licences stay your choice. The tool accepts Apple's GPTK licence, Rosetta's licence, an installer's licence or
+the licence of a Windows dependency it installs (Microsoft's, for the core fonts, the Visual C++ runtime and
+d3dcompiler_47) only at its own prompt in Terminal or through a flag that names it. A Claude Code skill passes
+such a flag only after you choose "I accept" in a question that showed the licence scope and the path of its
+full text (for a dependency, the licence's name and where its text is); a timeout or an unclear answer never
+counts. Deleting a game or uninstalling follows the same rule, and `--yes` approves a plan, never a licence or a
+deletion.
 
 ## How it works
 
@@ -147,7 +149,7 @@ winetricks, the test programs, the launcher binary and GPTK, and runs the self-t
 | `./setup` option | What it does |
 |---|---|
 | `--dry-run` | show the plans of both stages and change nothing (exit 0) |
-| `--check` | exit 3 if any step would run, 0 if none would |
+| `--check` | exit 3 if any step would run, 13 if only the GPTK import is left and no image is there, 0 if none would |
 | `--non-interactive` | never prompt: an answer only you can give ends the run with its own code |
 | `--agree-rosetta-license` | accept Apple's Rosetta licence without the prompt (type it yourself) |
 | `--no-homebrew` | set up without Homebrew, so without winetricks and its Windows dependencies |
@@ -174,7 +176,8 @@ Stage-1 options go after `--`; `./setup` refuses any other option before it (exi
 ```
 
 Setup exits 0 when everything is done, 13 when only the GPTK image is missing, and 85 when a self-test fails
-(that engine is kept as unproven and never becomes the default).
+(that engine is kept as unproven and never becomes the default). `--check` exits 3 while a step would run, and
+13 (not 3) when the only work left is the GPTK import and no image is there.
 
 ## Claude Code skills
 
@@ -409,7 +412,7 @@ Codes 10 to 26 are the hands-on steps above. Codes 64 to 78 stay unused because 
 | <a id="exit-22"></a>22 | `NEEDS_CHOICE` | input | several candidates (main executables, images, readings of a path); the JSON lists them under `choices` | Pick one of the choices: pass `--exe <relpath>` or the exact path. |
 | <a id="exit-23"></a>23 | `NEEDS_VISUAL_CHECK` | hands-on | automatic checks passed, and only a person can confirm the main menu | Look at the game window, then run `gameport game confirm <id> --main-menu yes` (or `--main-menu no`). |
 | <a id="exit-24"></a>24 | `NEEDS_OPT_IN` | input | the source is inside another Wine prefix, bottle or Steam library; or a file fix was asked for on an in-place game | Add `--allow-foreign-source` (the game is always copied), or port the game again as a copy. |
-| <a id="exit-25"></a>25 | `NEEDS_INSTALLER_EULA` | hands-on | `--silent` without the user's acceptance of the installer's licence | Use the installer's own window, or type `--accept-installer-eula` yourself. |
+| <a id="exit-25"></a>25 | `NEEDS_INSTALLER_EULA` | hands-on | `--silent`, or a Windows dependency that comes under a licence, without the user's acceptance of that licence | Use the installer's own window, or type `--accept-installer-eula` yourself; for a dependency, typing `accept` at its prompt in Terminal also accepts. |
 | <a id="exit-26"></a>26 | `NEEDS_GUI_SESSION` | hands-on | a step needs a logged-in desktop (Aqua) session: the Command Line Tools dialog, a launcher or a game | Run it from the Mac's desktop session, not over SSH. |
 | <a id="exit-30"></a>30 | `PATH_NOT_FOUND` | path | no reading of the input exists; all readings tried are listed | Check the path, or drag the folder or installer into the window again. |
 | <a id="exit-31"></a>31 | `PATH_UNSUPPORTED` | path | `.app`, `.dmg`, `.iso`, an archive, a `.bin` installer part, a Windows path, or a name with a newline or invisible characters | Mount or extract it first, pass the `setup_*.exe` itself, or give the macOS path. |
@@ -440,7 +443,7 @@ Codes 10 to 26 are the hands-on steps above. Codes 64 to 78 stay unused because 
 | <a id="exit-81"></a>81 | `INSTALLER_FAILED` | ops | an installer error code (Inno 1, 3, 4, 7, 8; 2 or 5 mean cancelled), or no new executable | Read the installer log named above, then rerun without `--silent`. |
 | <a id="exit-82"></a>82 | `DEPENDENCY_FAILED` | ops | a winetricks verb or a bundled redistributable failed | Read the winetricks log named above. |
 | <a id="exit-83"></a>83 | `LAUNCH_FAILED` | ops | the game exited early with a failure signature, or showed no window before the deadline | Run `gameport game diagnose <id>`. |
-| <a id="exit-84"></a>84 | `RENDER_UNPROVEN` | ops | d3dmetal was required, but the two-signal proof failed | Run `gameport game diagnose <id>`. |
+| <a id="exit-84"></a>84 | `RENDER_UNPROVEN` | ops | d3dmetal was required, but D3DMetal is not proven: it is not mapped in the game, or the game's engine log names another adapter (a self-test needs both proof signals) | Run `gameport game diagnose <id>`. |
 | <a id="exit-85"></a>85 | `SELFTEST_FAILED` | ops | a D3D11, D3D12 or media self-test failed, or the test programs failed to build | Run `gameport selftest <api> --keep-bottle` and read its log. |
 | <a id="exit-86"></a>86 | `TIMEOUT` | ops | a deadline passed (installer, wineboot, Steam bootstrap) | Rerun the same command to resume. |
 | <a id="exit-87"></a>87 | `LAUNCHER_FAILED` | ops | clang, codesign or the Info.plist write failed; or the launcher could not spawn the tool | Read the clang, codesign or plist error in the log, then run `gameport game launcher <id> create` again. |

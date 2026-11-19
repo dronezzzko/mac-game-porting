@@ -220,6 +220,29 @@ class ReadmeContentTest(unittest.TestCase):
             self.assertIn(f"`{flag}", options, flag)
         self.assertIn("Stage-1 options go after `--`", options)
 
+    def test_readme_and_spec_give_setup_check_its_three_exits(self) -> None:
+        """`setup --check` is 3 while a step would run, NEEDS_GPTK_IMAGE (13) when only the GPTK import is
+        left and no image is there, and 0 when nothing is (setup_cmd.finish; SPEC R-BOOT-05)."""
+        raw = section(self.text, "Setup options")
+        options = flat(raw)
+        row = next(line for line in raw.splitlines() if line.startswith("| `--check`"))
+        self.assertIn("exit 3 if any step would run, 13 if only the GPTK import is left", row)
+        self.assertIn("`--check` exits 3 while a step would run, and 13 (not 3)", options)
+        boot = next(line for line in read("docs/SPEC.md").splitlines() if line.startswith("| R-BOOT-05 |"))
+        self.assertIn("NEEDS_GPTK_IMAGE (13) when the only pending work is a GPTK import", boot)
+
+    def test_spec_names_every_way_a_licence_is_accepted(self) -> None:
+        """SPEC 5.4: an installer's EULA in its own window, `accept` at the CLI's prompt or the flag with
+        --silent (DESIGN 7.5); a Windows dependency's licence at the `game deps` prompt or with the flag."""
+        rule = flat(section(read("docs/SPEC.md"), "5.4 Licence acceptance (O2; §6.2, §5.5, §7.5)"))
+        self.assertIn(
+            "or for `--silent`, `accept` typed at the CLI's prompt or `--accept-installer-eula`", rule
+        )
+        self.assertIn("a Windows dependency's licence, `accept` typed at the `game deps … add` prompt", rule)
+        steps = flat(section(self.text, "What you will be asked to do"))
+        self.assertIn("type `accept` at the prompt of `bin/gameport game deps <id> add <verb>`", steps)
+        self.assertIn("the licence of a Windows dependency it installs", steps)
+
     def test_readme_states_the_known_limits_and_the_alternatives(self) -> None:
         limits = flat(section(self.text, "Known limits"))
         topics = ("x86_64", "Rosetta 2", "macOS 28", "64-bit", "Anti-cheat", "Steam is best effort")

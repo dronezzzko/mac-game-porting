@@ -99,7 +99,7 @@ class Journal:
     """<root>/state/journal/<op-id>.jsonl: op-begin, begin, done, failed, skipped, interrupted, op-end."""
 
     def __init__(self, host: Any, journal_dir: str, op_id: str, run_id: str) -> None:
-        if not _OP_ID.match(op_id):
+        if not _OP_ID.fullmatch(op_id):
             raise ValueError(f"invalid operation id {op_id!r}")
         self.host = host
         self.path = os.path.join(journal_dir, f"{op_id}.jsonl")

@@ -156,6 +156,91 @@ class Proved(unittest.TestCase):
         self.assertFalse(bare["signal_adapter"], "the same name without ids does not differ")
 
 
+class GameVerdictTest(unittest.TestCase):
+    """A game launch is proven by D3DMetal in vmmap (signal 2); the adapter its engine log names is evidence
+    that may confirm it (level two-signal) or contradict it (not proven), and its absence changes nothing."""
+
+    def setUp(self) -> None:
+        self.w = World(self)
+        self.w.bottle("game", engine_id=GPTK_ENGINE, exe="Game.exe")
+        lib = os.path.realpath(layout.engine_lib(self.w.root, GPTK_ENGINE))
+        self.d3dmetal = f"{lib}/external/D3DMetal.framework/Versions/A/D3DMetal"
+        self.shared = f"{lib}/external/libd3dshared.dylib"
+
+    def verdict(self, *images: str, observed: dict | None = None, env: dict | None = None) -> dict:
+        self.w.host.add(["/usr/bin/pgrep", "-f", "Game\\.exe"], stdout="51001\n51002\n")
+        self.w.host.add(["/usr/bin/vmmap", "-w", "51001"], stdout=vmmap_text(51001, self.shared))
+        self.w.host.add(["/usr/bin/vmmap", "-w", "51002"], stdout=vmmap_text(51002, *images))
+        options = {"observed": observed} if observed is not None else {}
+        result = proof.capture(self.w.ctx, "game", "Game.exe", env=env, **options)
+        self.w.host.scenarios.clear()
+        return proof.game_verdict(result)
+
+    def test_d3dmetal_mapped_without_an_adapter_is_proven_by_images(self) -> None:
+        found = self.verdict(self.d3dmetal)
+        self.assertEqual((found["proven"], found["level"], found["images"]), (True, "images", True))
+        self.assertEqual((found["adapter"], found["adapter_name"], found["signals"]), (None, None, 1))
+        self.assertEqual(found["pids"], [51001, 51002])
+        self.assertIn("no adapter", found["reasons"][0])
+
+    def test_d3dmetals_own_adapter_makes_it_two_signal(self) -> None:
+        unity = {"adapter": "AMD Compatibility Mode", "device_id": "0x66af"}
+        found = self.verdict(self.d3dmetal, observed=unity)
+        self.assertEqual((found["proven"], found["level"], found["adapter"]), (True, "two-signal", True))
+        self.assertEqual((found["signals"], found["reasons"]), (2, []))
+
+    def test_another_adapter_contradicts_d3dmetal(self) -> None:
+        for observed in (
+            {"adapter": "Apple M6", "vendor_id": "0x106b", "device_id": "0x0000"},
+            {"adapter": "AMD Compatibility Mode", "device_id": "0x1234"},
+        ):
+            with self.subTest(observed=observed):
+                found = self.verdict(self.d3dmetal, observed=observed)
+                self.assertEqual((found["proven"], found["level"], found["adapter"]), (False, None, False))
+                self.assertIn(f"names the adapter {observed['adapter']!r}", found["reasons"][0])
+
+    def test_a_name_without_ids_and_an_identity_variable_are_no_evidence(self) -> None:
+        name_only = self.verdict(self.d3dmetal, observed={"adapter": "AMD Compatibility Mode"})
+        self.assertEqual(
+            (name_only["proven"], name_only["level"], name_only["adapter"]), (True, "images", None)
+        )
+        apple = {"adapter": "Apple M6", "vendor_id": "0x106b"}
+        overridden = self.verdict(self.d3dmetal, observed=apple, env={"D3DM_VENDOR_ID": "0x1002"})
+        self.assertEqual((overridden["proven"], overridden["adapter"]), (True, None))
+        self.assertIn("D3DM_VENDOR_ID", overridden["reasons"][0])
+
+    def test_no_d3dmetal_image_in_any_matching_process_is_not_proven(self) -> None:
+        unity = {"adapter": "AMD Compatibility Mode", "device_id": "0x66af"}
+        found = self.verdict(self.shared, observed=unity)
+        self.assertEqual((found["proven"], found["images"], found["adapter"]), (False, False, True))
+        self.assertIn("vmmap showed no D3DMetal.framework/Versions/A/D3DMetal from", found["reasons"][0])
+        self.assertIn("pid 51001, 51002", found["reasons"][0])
+
+    def test_a_gptk_version_not_on_record_judges_only_the_macs_own_gpu(self) -> None:
+        eid = make_engine(self.w.root, f"{RUNTIME}+4.1b1-34000000000000-1")
+        self.w.bottle("newer", engine_id=eid, exe="Game.exe")
+        lib = os.path.realpath(layout.engine_lib(self.w.root, eid))
+        image = f"{lib}/external/D3DMetal.framework/Versions/A/D3DMetal"
+        for observed, adapter in (
+            ({"adapter": "Apple M6", "vendor_id": "0x106b"}, False),
+            ({"adapter": "AMD Compatibility Mode", "vendor_id": "0x1002"}, None),
+        ):
+            with self.subTest(observed=observed):
+                self.w.host.add(["/usr/bin/pgrep", "-f", "Game\\.exe"], stdout="51004\n")
+                self.w.host.add(["/usr/bin/vmmap", "-w", "51004"], stdout=vmmap_text(51004, image))
+                found = proof.game_verdict(proof.capture(self.w.ctx, "newer", "Game.exe", observed=observed))
+                self.w.host.scenarios.clear()
+                self.assertEqual((found["adapter"], found["proven"]), (adapter, adapter is None))
+
+    def test_the_self_test_still_needs_both_signals(self) -> None:
+        """capture() keeps the strict two-signal rule that selftest and selftest_run read."""
+        self.w.host.add(["/usr/bin/pgrep", "-f", "Game\\.exe"], stdout="51002\n")
+        self.w.host.add(["/usr/bin/vmmap", "-w", "51002"], stdout=vmmap_text(51002, self.d3dmetal))
+        result = proof.capture(self.w.ctx, "game", "Game.exe", report="")
+        self.assertEqual((result["signals"], result["proven"], result["signal_adapter"]), (1, False, False))
+        self.assertEqual(result["reasons"], ["the program reported no adapter"])
+
+
 class PureTest(unittest.TestCase):
     def test_adapter_from_report_normalises_ids(self) -> None:
         self.assertEqual(

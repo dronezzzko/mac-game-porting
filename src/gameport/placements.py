@@ -22,7 +22,7 @@ _OWNER = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 
 def store(root: str, bottle_id: str, owner: str = "") -> str:
-    if owner and not _OWNER.match(owner):
+    if owner and not _OWNER.fullmatch(owner):
         raise ValueError(f"not a placement owner: {owner!r}")
     base = layout.bottle_tool_dir(root, bottle_id, "settings")
     return os.path.join(base, owner) if owner else base
@@ -62,7 +62,7 @@ def placed(root: str, bottle_id: str) -> dict[str, list[tuple[str, str]]]:
     base = store(root, bottle_id)
     found: dict[str, list[tuple[str, str]]] = {}
     for owner in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-        record = manifest(root, bottle_id, owner) if _OWNER.match(owner) else None
+        record = manifest(root, bottle_id, owner) if _OWNER.fullmatch(owner) else None
         if record is not None:
             found[owner] = [(item["source"], item["target"]) for item in record["files"]]
     return found

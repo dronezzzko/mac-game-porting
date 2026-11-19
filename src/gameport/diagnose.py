@@ -218,9 +218,11 @@ def symptom(launch: dict[str, Any], facts: dict[str, Any]) -> str:
         return f"the game ran {launch.get('observed_s') or 0:.0f} s without showing a window"
     if facts["window_seen"]:
         text = f"the game showed a window after {facts['first_window_s'] or 0:.0f} s"
-        return text + (
-            "; D3DMetal is not proven" if facts["requires_d3dmetal"] and not facts["proven"] else ""
-        )
+        if facts["requires_d3dmetal"] and not facts["proven"]:
+            text += "; D3DMetal is not proven"
+            if facts["d3dmetal_adapter"] is False:
+                text += ": the engine log names another adapter"
+        return text
     if launch.get("mode") == "plain":
         return "the last launch was not watched: launch it with --test --diagnose"
     return "the game started; no window was seen"
@@ -232,8 +234,10 @@ def good_signals(facts: dict[str, Any], failures: list[dict[str, Any]]) -> list[
         found.append(f"the game's window was up after {facts['first_window_s'] or 0:.0f} s")
     if facts["d3dmetal_mapped"]:
         found.append("D3DMetal was loaded in the game")
-    if facts["proven"]:
+    if facts["proven"] and facts["proof_level"] == "two-signal":
         found.append("D3DMetal rendered: both proof signals")
+    elif facts["proven"]:
+        found.append("D3DMetal rendered: it is mapped in the game, and no engine log named another adapter")
     if not failures:
         found.append("no known failure signature matched")
     return found

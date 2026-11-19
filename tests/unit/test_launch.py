@@ -139,14 +139,17 @@ class LaunchTest(unittest.TestCase):
         self.assertIn("vmmap showed no D3DMetal", err.message)
 
     def test_engine_log_adapter_proves_signal_one(self) -> None:
+        """Unity's log names the adapter and device id but no vendor (spike-120): with D3DMetal mapped, the
+        game proof has both signals, whatever the strict self-test signal said."""
         log_args = ["-logFile", "{logdir_win}\\Player.log"]
         recipe.update(self.w.state, GAME, lambda doc: doc["launch"].update(log_args=log_args))
         self.w.spawn_game(hangs=True)
         expected = {"adapter": "AMD Compatibility Mode", "vendor_id": "0x1002", "device_id": "0x66af"}
         partial = dict(
             PROVEN,
-            adapter=None,
+            adapter="AMD Compatibility Mode",
             vendor_id=None,
+            device_id="0x66af",
             signals=1,
             proven=False,
             signal_adapter=False,
@@ -162,7 +165,9 @@ class LaunchTest(unittest.TestCase):
         seen = self.w.peers(windows=window_after_the_log, proof=partial)
         err = self.launch(test=True)
         self.assertEqual(err.code, 23, err.message)
-        self.assertIn("names no vendor", err.data["proof"]["reasons"][0])
+        found = err.data["proof"]
+        self.assertEqual((found["level"], found["images"], found["adapter"]), ("two-signal", True, True))
+        self.assertEqual((found["signals"], found["reasons"]), (2, []))
         observed = seen["proof"][-1]["observed"]
         self.assertEqual((observed["adapter"], observed["device_id"]), ("AMD Compatibility Mode", "0x66af"))
         argv = self.w.spawned()[-1]["argv"]
@@ -190,9 +195,86 @@ class LaunchTest(unittest.TestCase):
             err = self.launch(test=True)
         self.assertEqual((err.name, err.code), ("NEEDS_VISUAL_CHECK", 23), err.message)
         self.assertEqual((err.data["proof"]["signals"], err.data["proof"]["proven"]), (2, True))
-        self.assertEqual(err.data["proof"]["adapter"], "AMD Compatibility Mode")
+        self.assertEqual((err.data["proof"]["adapter"], err.data["proof"]["level"]), (True, "two-signal"))
+        self.assertEqual(err.data["proof"]["adapter_name"], "AMD Compatibility Mode")
         vmmaps = [c["argv"] for c in self.w.host.calls if c["argv"][0] == "/usr/bin/vmmap"]
         self.assertEqual(vmmaps, [["/usr/bin/vmmap", "-w", "70001"]])
+
+    def scripted_proof(self, *images: str) -> None:
+        """pgrep finds the game as pid 70001, and vmmap of it lists `images` (under the engine's lib)."""
+        lib = os.path.realpath(layout.engine_lib(self.w.root, GPTK_ENGINE))
+        self.w.host.add(["/usr/bin/pgrep", "-f"], stdout="70001\n")
+        lines = "".join(
+            f"__TEXT  10b5c8000-10b5cc000 [ 16K 16K 0K 0K] r-x/r-x SM=COW  {os.path.join(lib, rel)}\n"
+            for rel in images
+        )
+        self.w.host.add(["/usr/bin/vmmap", "-w", "70001"], stdout=lines)
+
+    def test_d3dmetal_mapped_in_a_game_without_an_engine_log_is_proven(self) -> None:
+        """Most games write no engine log, so they never report an adapter: D3DMetal mapped in the game's
+        process is the proof there (level "images"), not RENDER_UNPROVEN (84)."""
+        self.scripted_proof("external/D3DMetal.framework/Versions/A/D3DMetal")
+        self.w.spawn_game(hangs=True)
+        with mock.patch.object(peers, "windows", Windows(self.w.clock, [WINDOW])):
+            err = self.launch(test=True)
+        self.assertEqual((err.name, err.code), ("NEEDS_VISUAL_CHECK", 23), err.message)
+        found = err.data["proof"]
+        self.assertEqual((found["proven"], found["level"]), (True, "images"))
+        self.assertEqual((found["images"], found["adapter"], found["adapter_name"]), (True, None, None))
+        self.assertEqual(found["signals"], 1)
+        self.assertIn("no adapter", found["reasons"][0])
+        self.assertEqual(self.w.launch_json()["proof"]["level"], "images")
+        with open(os.path.join(self.w.latest_run(), "proof.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["level"], "images")
+
+    def test_no_d3dmetal_image_in_any_matching_process_is_84(self) -> None:
+        self.scripted_proof("external/libd3dshared.dylib")
+        self.w.spawn_game(hangs=True)
+        with mock.patch.object(peers, "windows", Windows(self.w.clock, [WINDOW])):
+            err = self.launch(test=True)
+        self.assertEqual((err.name, err.code), ("RENDER_UNPROVEN", 84))
+        self.assertIn("vmmap showed no D3DMetal.framework/Versions/A/D3DMetal", err.message)
+        self.assertEqual((err.data["proof"]["proven"], err.data["proof"]["level"]), (False, None))
+
+    def test_an_engine_log_naming_another_adapter_is_84(self) -> None:
+        """D3DMetal mapped, but the engine log names the Mac's own GPU (as DXVK and vkd3d report it): the
+        evidence contradicts D3DMetal, so the launch is RENDER_UNPROVEN even with signal 2 present."""
+        self.scripted_proof("external/D3DMetal.framework/Versions/A/D3DMetal")
+        self.w.spawn_game(hangs=True)
+
+        def window_after_the_log(ctx, bottle_id):
+            folder = runlogs.prefix_log_dir(self.w.root, GAME, runlogs.stamps(self.w.root, GAME)[0])
+            with open(os.path.join(folder, "Player.log"), "w", encoding="utf-8") as handle:
+                handle.write("Direct3D:\n    Renderer: Apple M6 (ID=0x0)\n    Vendor:   \n")
+            return [dict(WINDOW)]
+
+        with mock.patch.object(peers, "windows", window_after_the_log):
+            err = self.launch(test=True)
+        self.assertEqual((err.name, err.code), ("RENDER_UNPROVEN", 84))
+        found = err.data["proof"]
+        self.assertEqual((found["images"], found["adapter"], found["proven"]), (True, False, False))
+        self.assertIn("names the adapter 'Apple M6', not D3DMetal's 'AMD Compatibility Mode'", err.message)
+
+    def test_failed_launch_verdicts_name_the_game_in_their_next_step(self) -> None:
+        """83 and 84 point at `game diagnose` for this game, never at the table's `<id>` placeholder."""
+        command = f"gameport game diagnose {GAME}"
+        self.w.spawn_game(rc=1, polls=2, times=1)
+        self.w.peers()
+        exited = self.launch(test=True)
+        self.w.host.running.clear()
+        self.w.spawn_game(hangs=True)
+        no_window = self.launch(test=True, timeout=60)
+        self.w.host.running.clear()
+        unproven = dict(PROVEN, d3dmetal_images=[], signal_images=False, proven=False)
+        self.w.peers(windows=Windows(self.w.clock, [WINDOW]), proof=unproven)
+        not_proven = self.launch(test=True)
+        self.assertEqual([e.code for e in (exited, no_window, not_proven)], [83, 83, 84])
+        for err in (exited, no_window, not_proven):
+            self.assertEqual(err.next_step_dict()["command"], command, err.message)
+            self.assertNotIn("<id>", err.next_step_dict()["text"])
+        self.w.host.running.clear()
+        code, env, _ = self.w.cli("--json", "game", "launch", GAME, "--test")
+        self.assertEqual((code, env["next_step"]["command"]), (84, command))
 
     def test_plain_launch_returns_while_running(self) -> None:
         self.w.spawn_game(hangs=True)
