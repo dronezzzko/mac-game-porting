@@ -39,6 +39,7 @@ pins=$run_dir/pins.json
 write_pins "$pins" "$pkg_size" ", \"sha256\": \"$pkg_sum\""
 damaged_pins=$run_dir/damaged-pins.json
 write_pins "$damaged_pins" "$pkg_size" ""
+rosetta_terms="Apple lists its licence agreements at https://www.apple.com/legal/sla/"
 
 note() {
   case_failed=1
@@ -425,6 +426,7 @@ test_rosetta_installed_with_flag() {
   extra_env=FAKE_SUDO_CACHED=1
   run --agree-rosetta-license
   expect_exit 0
+  expect_text "Apple's software licence agreement for Rosetta is accepted with --agree-rosetta-license; $rosetta_terms."
   expect_call "sudo [-n] [/usr/sbin/softwareupdate] [--install-rosetta] [--agree-to-license]"
   expect_handoff setup --stage1
   expect_installed rosetta:flag
@@ -435,6 +437,7 @@ test_rosetta_prompt_accepted() {
   extra_env=FAKE_SUDO_PASSWORD=ok
   run_tty yes
   expect_exit 0
+  expect_text "Apple's software licence agreement for Rosetta applies ($rosetta_terms); type yes to accept it"
   expect_call "sudo [-v]"
   expect_call "sudo [/usr/sbin/softwareupdate] [--install-rosetta] [--agree-to-license]"
   expect_installed rosetta:prompt
@@ -445,6 +448,7 @@ test_rosetta_prompt_declined() {
   extra_env=FAKE_SUDO_PASSWORD=ok
   run_tty no
   expect_exit 12
+  expect_text "Apple's software licence agreement for Rosetta applies ($rosetta_terms); type yes to accept it"
   expect_text "was not accepted"
   expect_no_call sudo
   expect_no_call softwareupdate
@@ -735,6 +739,8 @@ test_help() {
   run --help
   expect_exit 0
   expect_text "usage: ./setup"
+  expect_text "accept Apple's software licence agreement for Rosetta without the prompt"
+  expect_text "$rosetta_terms"
   if [ -s "$case_dir/calls.log" ]; then
     note "--help ran tools"
   fi

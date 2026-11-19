@@ -66,6 +66,8 @@ XCODE_SELECT=$S/usr/bin/xcode-select
 BREW=$S/opt/homebrew/bin/brew
 TRANSLATOR_RUNTIME=$S/Library/Apple/usr/libexec/oah/libRosettaRuntime
 TRANSLATOR_RECEIPT=com.apple.pkg.RosettaUpdateAuto
+# softwareupdate's own Rosetta prompt, which --agree-to-license skips, points at this list of Apple's licences.
+APPLE_TERMS="Apple lists its licence agreements at https://www.apple.com/legal/sla/" # build-145
 
 NL='
 '
@@ -87,7 +89,8 @@ usage() {
     "  --dry-run                show the plan (stage 0, then stage 1) and change nothing" \
     "  --check                  exit 3 if any step would run, 0 if none would, 13 if only the GPTK image is missing" \
     "  --non-interactive        never prompt: an answer only you can give ends the run with its own exit code" \
-    "  --agree-rosetta-license  accept Apple's Rosetta licence without the prompt (type it yourself)" \
+    "  --agree-rosetta-license  accept Apple's software licence agreement for Rosetta without the prompt (type it" \
+    "                           yourself); $APPLE_TERMS" \
     "  --no-homebrew            set up without Homebrew (no winetricks)" \
     "  --uninstall              remove what gameport installed (runs bin/gameport uninstall)" \
     "  -- OPTIONS               pass OPTIONS to stage 1 (or to the uninstaller), for example:" \
@@ -359,6 +362,7 @@ check_admin_member() {
 
 accept_rosetta_licence() {
   if [ "$agree_rosetta" = 1 ]; then
+    info "Apple's software licence agreement for Rosetta is accepted with --agree-rosetta-license; $APPLE_TERMS."
     rosetta_via=flag
     return 0
   fi
@@ -367,7 +371,7 @@ accept_rosetta_licence() {
       "Run ./setup in Terminal and accept Rosetta's licence at the prompt, or type ./setup --agree-rosetta-license yourself." \
       "$rosetta_problem"
   fi
-  printf "Rosetta 2 is missing. Apple's Rosetta licence applies; type yes to accept it and install Rosetta (anything else stops): " >&2
+  printf '%s' "Rosetta 2 is missing. Apple's software licence agreement for Rosetta applies ($APPLE_TERMS); type yes to accept it and install Rosetta (anything else stops): " >&2
   answer=
   read -r answer || answer=
   case $answer in
