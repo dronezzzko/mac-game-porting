@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from gameport import bottle as bottle_mod
-from gameport import layout, winerun
+from gameport import layout, system, winerun
 from gameport.errors import GameportError
 from gameport.log import redact
 from gameport.state import (
@@ -118,10 +118,13 @@ class Plan:
     crossover_bottles: str | None = None
     default_link: str | None = None
     launcher_dir: str | None = None
+    stage0_note: str | None = None
 
     def empty(self) -> bool:
         work = (self.bottles, self.launchers, self.caches, self.formulae, self.outside, self.paths, self.last)
-        return not any(work) and not (self.emptied or self.games or self.default_link or self.readme)
+        return not any(work) and not (
+            self.emptied or self.games or self.default_link or self.readme or self.stage0_note
+        )
 
 
 def inside(path: str, root: str) -> bool:
@@ -275,6 +278,9 @@ def build(ctx: Any, args: Any) -> Plan:
     launchers = state.launcher_dir()
     if os.path.abspath(launchers) == os.path.abspath(expand_home(DEFAULT_LAUNCHER_DIR, home)):
         plan.launcher_dir = launchers
+    note = os.path.join(home, *system.STAGE0_NOTE)
+    if os.path.isfile(note) and not os.path.islink(note):
+        plan.stage0_note = note
     return plan
 
 
@@ -365,6 +371,8 @@ def describe(ctx: Any, args: Any, plan: Plan) -> dict[str, Any]:
         keep.append(item(f"{entry.get('kind')} {entry.get('id')}", entry_path(state, entry), home, why))
     if plan.default_link:
         remove.append(item("the link to the custom root, once the root is empty", plan.default_link, home))
+    if plan.stage0_note:
+        remove.append(item("./setup's note of what it installed, not yet recorded", plan.stage0_note, home))
     never = [item(what, path, home, how) for what, path, how in NEVER_TOUCHED]
     stop = [found.id for found in plan.bottles if found.running]
     return {

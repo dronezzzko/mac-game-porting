@@ -43,6 +43,9 @@ ROSETTA_RUNTIME = "/Library/Apple/usr/libexec/oah/libRosettaRuntime"  # plat-18
 DESKTOP_SESSION = "Aqua"  # rel-15
 NOT_ADMIN_RC = 67  # plat-34
 STAGE0_ENV = "GAMEPORT_STAGE0_INSTALLED"
+# ./setup's note of what stage 0 installed, under ~: the one file gameport keeps outside its root, until
+# stage 1 records it (or uninstall removes it).
+STAGE0_NOTE = ("Library", "Caches", "gameport-stage0-installed")
 STAGE0_ITEMS = ("clt", "rosetta", "homebrew")
 PROBE_TIMEOUT = 60
 # AVAuthorizationStatus, as the SDK's AVCaptureDevice.h numbers it.

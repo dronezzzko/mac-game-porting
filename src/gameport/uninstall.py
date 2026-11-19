@@ -208,6 +208,9 @@ class Remover:
                 self.gone_ids.add(entry["id"])
             else:
                 self.remove("D3DMetal shader cache", path, entry["id"])
+        if self.plan.stage0_note and os.path.isfile(self.plan.stage0_note):
+            self.host.allow(self.plan.stage0_note, tree=False)
+            self.remove("./setup's note of what it installed", self.plan.stage0_note)
         for entry in self.plan.outside:
             path = uninstall_plan.entry_path(state, entry)
             if path is None or not os.path.lexists(path):

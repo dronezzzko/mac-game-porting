@@ -37,7 +37,7 @@ from gameport.steps import Step
 ROSETTA_LICENSE = "rosetta"
 STAGE0_IDS = ("system:clt", "system:rosetta", "homebrew")
 # Under the home folder; ./setup's KEPT_DIR and KEPT_NAME name the same file.
-STAGE0_KEPT = ("Library", "Caches", "gameport-stage0-installed")
+STAGE0_KEPT = system.STAGE0_NOTE
 HOST_FIELDS = ("schema", "macos", "build", "beta", "rosetta")
 
 

@@ -23,7 +23,7 @@ from tests.unit.bottlekit import GPTK, GPTK_ENGINE, HOST_ENV, NONE_ENGINE, RUNTI
 from tests.unit.test_doctor import FakeMac
 from tests.unit.test_store_steam import TASKS
 
-from gameport import bottle, brew, cli, helpers_build, layout, runlogs, state
+from gameport import bottle, brew, cli, helpers_build, layout, runlogs, state, system
 from gameport import store_steam_client as steam_client
 from gameport.state import State
 
@@ -291,6 +291,24 @@ class OwnedOnlyTest(UninstallCase):
         code, env = self.run_cli("uninstall", "--confirm", "uninstall")
         self.assertEqual(code, 0, "a second uninstall finds only the kept bottle")
         self.assertTrue(os.path.isfile(self.save))
+
+    def test_setups_stage0_note_is_listed_and_removed(self) -> None:
+        note = os.path.join(self.home, *system.STAGE0_NOTE)
+        os.makedirs(os.path.dirname(note), exist_ok=True)
+        with open(note, "w", encoding="utf-8") as handle:
+            handle.write("rosetta:prompt\n")
+        code, env = self.run_cli("uninstall", "--dry-run")
+        listed = [
+            i
+            for i in env["data"]["plan"]["remove"]
+            if i["path"] == "~/Library/Caches/gameport-stage0-installed"
+        ]
+        self.assertEqual((code, len(listed)), (0, 1), env["data"]["plan"]["remove"])
+        self.assertTrue(os.path.isfile(note), "a dry run removes nothing")
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(note))
+        self.assertTrue(os.path.isdir(os.path.dirname(note)), "only the note goes, not ~/Library/Caches")
 
     def test_remove_brew_formulae_only_when_nothing_uses_them(self) -> None:
         self.mac.dependents["winetricks"] = ["some-other-formula"]
