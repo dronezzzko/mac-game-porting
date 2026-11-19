@@ -1,12 +1,14 @@
-"""Homebrew (DESIGN.md 3.1, 4.4, 4.5): adopt /opt/homebrew/bin/brew, install the homebrew/core formulae
-gameport needs (winetricks, D16), pin the ones gameport installed so their versions stay fixed (plat-09), and
-remove only those, only when no other installed formula uses them. Uninstall takes gameport's pin off again
-even when the formula stays, because `brew upgrade` skips a pinned formula and `brew uninstall` refuses one
-(build-125).
+"""Homebrew (DESIGN.md 3.1, 4.4, 4.5): adopt /opt/homebrew/bin/brew, install the homebrew/core formulae gameport
+needs (winetricks, D16), pin the ones gameport installed so their versions stay fixed (plat-09), and remove
+only those, only when no other installed formula uses them. Uninstall takes gameport's pin off again even when
+the formula stays, because `brew upgrade` skips a pinned formula and `brew uninstall` refuses one (build-125).
 
 Every brew call gets HOMEBREW_NO_AUTO_UPDATE=1, HOMEBREW_NO_INSTALL_UPGRADE=1 and HOMEBREW_NO_ANALYTICS=1
-(plat-08, plat-54, judge-18). A formula installed before gameport is recorded as preexisting and is never
-pinned, unpinned or removed. The functions that change things are for apply steps, not dry runs.
+(plat-08, plat-54, judge-18), and HOMEBREW_NO_AUTOREMOVE=1: without it `brew uninstall` also removes every
+unused dependency on the Mac, not only those of the formula gameport removes (build-108); the formulae an
+install pulled in are removed by their own manifest entries instead. A formula installed before gameport is
+recorded as preexisting and is never pinned, unpinned or removed. The functions that change things are for
+apply steps, not dry runs.
 """
 
 from __future__ import annotations
@@ -24,13 +26,19 @@ BREW = "/opt/homebrew/bin/brew"  # plat-12: the package installs to /opt/homebre
 PREFIX = "/opt/homebrew"
 CORE_TAP = "homebrew/core"  # plat-09
 FORMULAE = ("winetricks",)  # DESIGN.md 3.1, D16
-BREW_ENV = {"HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_INSTALL_UPGRADE": "1", "HOMEBREW_NO_ANALYTICS": "1"}
+BREW_ENV = {
+    "HOMEBREW_NO_AUTO_UPDATE": "1",
+    "HOMEBREW_NO_INSTALL_UPGRADE": "1",
+    "HOMEBREW_NO_ANALYTICS": "1",
+    "HOMEBREW_NO_AUTOREMOVE": "1",
+}
 QUERY_TIMEOUT = 300
 CHANGE_TIMEOUT = 3600
 
 
 def brew_env(host: Any) -> dict[str, str]:
-    """The system environment plus BREW_ENV: no auto-update, no upgrade on install, no analytics."""
+    """The system environment plus BREW_ENV: no auto-update, no upgrade on install, no analytics, no
+    autoremove."""
     return host.system_env(BREW_ENV)
 
 

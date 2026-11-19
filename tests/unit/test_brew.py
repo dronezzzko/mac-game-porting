@@ -232,6 +232,12 @@ class RemoveTest(BrewCase):
             self.brew_calls(host)[-2:], [["unpin", "winetricks"], ["uninstall", "--formula", "winetricks"]]
         )
         self.assert_brew_env(host)
+        uninstall = [c for c in host.calls if c["argv"][1:2] == ["uninstall"]][0]
+        self.assertEqual(
+            uninstall["env"].get("HOMEBREW_NO_AUTOREMOVE"),
+            "1",
+            "brew uninstall must not autoremove the Mac's other unused dependencies (build-108)",
+        )
 
     def test_keeps_a_formula_another_one_uses(self) -> None:
         host = self.brew_host(INSTALLED, call("uses", "--installed", "winetricks", stdout="other-tool\n"))
