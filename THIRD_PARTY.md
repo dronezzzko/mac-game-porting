@@ -110,8 +110,9 @@ rec 2).
   default, and gameport fetches it only when you run `bin/gameport runtime install winecx-gptk-4.8.1`, from
   https://github.com/dappermint/winecx-gptk/releases/download/runtime-v4.8.1/Libraries.tar.gz (458,712,088
   bytes, sha256 `e8b23bafa4e41be6c8ad468581bc92b86758bfd13c6fb4091585a33a4ec257d7`; build-04, judge-02). It is
-  built from the same dappermint/winecx commit (build-05), so the licence and the two source links above apply
-  to it too.
+  built from the same dappermint/winecx commit (build-05), so Wine's licence and the two source links above
+  apply to it too. The other licence statements above, for the archive's FFmpeg, x264, x265, GStreamer plugins
+  and FDK AAC, were checked in the 4.8.3 archive only (thirdparty-02 to thirdparty-06), not in this one.
 
 Inside the default runtime's archive, covered by its sha256, are these components that the fact log records,
 among others (rt-16, spike-26, spike-38, spike-39, rel-18):
@@ -137,7 +138,7 @@ among others (rt-16, spike-26, spike-38, spike-39, rel-18):
 | Homebrew 7.0.14 | installs winetricks; adopted if already installed | https://github.com/Homebrew/brew/releases/download/7.0.14/Homebrew.pkg, signed and notarized, sha256-pinned in `data/pins.json`, Developer ID Installer with Team ID 927JGANW46 (build-01, plat-12, judge-03) | BSD-2-Clause (thirdparty-12) |
 | winetricks | the Windows dependencies on its allowlist | homebrew/core, with cabextract and p7zip; its version is recorded, and when setup installs it, setup pins it with `brew pin` and uninstall takes the pin off (plat-09, build-125) | LGPL-2.1-or-later (compat-40); cabextract GPL-3.0-or-later; p7zip LGPL-2.1-or-later and GPL-2.0-or-later (thirdparty-13) |
 | llvm-mingw 20261104 | builds the four Windows test programs from `testprogs/`, then is deleted unless you pass `--keep-toolchain` | https://github.com/mstorsjo/llvm-mingw/releases/download/20261104/llvm-mingw-20261104-ucrt-macos-universal.tar.xz, sha256 `66cbd5178c4a71b0d473e68ede172f8eb7d15d023e67f39201d0a69e21f6bf3c` (tool-04, devtools-16) | ISC for llvm-mingw's own scripts; the toolchain itself comes mainly under LLVM's Apache 2.0 licence with LLVM exceptions (thirdparty-14) |
-| Steam client installer | only for `bin/gameport store steam install` | `SteamSetup.exe` from https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe, or from https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe when that download fails, accepted only with sha256 `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb` (stores-01, stores-02, spike-137) | Valve's own terms; the installer runs silently only when you add `--silent --accept-installer-eula` yourself |
+| Steam client installer | only for `bin/gameport store steam install` | `SteamSetup.exe` from https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe, or from https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe when that download fails, accepted only with sha256 `7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb` (stores-01, stores-02, spike-137) | Valve's Steam Subscriber Agreement, https://store.steampowered.com/subscriber_agreement/, which covers the Steam client software (build-170); the installer runs silently only when you add `--silent --accept-installer-eula` yourself |
 
 Apple's Command Line Tools come through Apple's own dialog, where you accept Apple's licence (plat-14), and
 Rosetta 2 through Apple's `softwareupdate` after you accept its licence at `./setup`'s prompt (plat-17). The

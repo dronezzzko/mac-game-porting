@@ -546,7 +546,9 @@ unless redirected), and no shell profile.
 > program the launch started, since a new entry under another name may be another Wine wrapper's, and
 > `game delete` and uninstall remove only manifest entries that name one folder in `d3dm/`. One more file is
 > written outside the root: ./setup's note of what stage 0 installed, `~/Library/Caches/gameport-stage0-installed`.
-> Stage 1 deletes it once it has recorded it, and uninstall lists and removes it; it is not in the manifest.
+> Stage 1 deletes it once it has recorded it, and uninstall lists and removes it. Apart from the default-root link
+> of `setup --root DIR` (§4.1), it is the one file outside the root that the manifest does not record; the
+> launchers and the `d3dm/` folders above are recorded.
 
 ### 4.4 Manifest (schema `bottlesmith.manifest/1`)
 
@@ -1030,11 +1032,11 @@ How the result is handled:
 > 32 (build-135), and a dangling or looping link counts too. A known build is imported whole and must carry the
 > three notices as `data/gptk-builds.json` records them (54 otherwise). Any other build, an id not on record or one
 > whose files differ, brings only Apple's documented layout: the four layout folders, the seven forwarder DLLs,
-> their seven `.so` links and the two signed components. What lies outside it is named in the warning and in
-> import.json's `not_imported`, and leaves staging right after `ditto`, before the copy is re-checked and before
-> quarantine is removed, so it is never verified, cleared or published; the unrecognised-build warning names the
-> differences. `gptk verify` and doctor check `gptk/<id>/docs/` against import.json: a lost or changed notice is
-> 89, and a re-import restores it.
+> their seven `.so` links and the two signed components. The warning names the first five entries outside it and
+> how many more there are, and import.json's `not_imported` records the first 20. What lies outside it leaves
+> staging right after `ditto`, before the copy is re-checked and before quarantine is removed, so it is never
+> verified, cleared or published; the unrecognised-build warning names the differences. `gptk verify` and doctor
+> check `gptk/<id>/docs/` against import.json: a lost or changed notice is 89, and a re-import restores it.
 
 ### 6.4 Engine assembly (Apple's files unmodified)
 
@@ -1562,10 +1564,12 @@ keys are refused, and so are:
 - file contents of any kind (names, sizes and hashes only);
 - files larger than 64 KB.
 
-> **Amended (D-46):** the first rule now reads: a unix path of two or more parts, `~/` or a lone `~` at the start of
-> a word, `$HOME` or `${HOME}`, and anything under `/Users`, `/home`, `/private`, `/Volumes` or `/var/folders`, also
-> with backslashes after it (`/Users\<name>`). A one-part `/word` is a Windows switch, which a GOG play task's
-> arguments may hold (compat-34), unless it holds `~` or `$HOME`; a `~` between spaces is punctuation.
+> **Amended (D-46):** the first rule now reads: a unix path of two or more parts; a `~` that starts a word with `/`
+> or the end of the text right after it (`~/Games`, or the last character of `Game ~`); `$HOME` or `${HOME}` at the
+> start of a word; and anything under `/Users`, `/home`, `/private`, `/Volumes` or `/var/folders`, also with
+> backslashes after it (`/Users\<name>`). A word starts the text or follows a space, a quote, `=`, `(`, `,` or `;`.
+> A one-part `/word` is a Windows switch, which a GOG play task's arguments may hold (compat-34), unless it holds
+> `~` or `$HOME`. Any other `~` passes, such as one between words (`Game ~ Edition`).
 
 **File fixes are data.** Engine data (`data/engines.json`) defines the fixes an engine allows, such as the generic
 `move-aside` op with a glob. The code applies them generically. A fix moves files into
@@ -2865,6 +2869,12 @@ Expected: the sign-in window is reached, or the ladder rung that works is record
 | 18 | **The skills depend on Claude Code behaviour that is undocumented**: whether auto mode keeps skill `allowed-tools`, whether a grant survives AskUserQuestion, and whether quoted paths with spaces match the rules (claudecode open questions 1, 3, 5; claudecode-57) | extra permission prompts | the guards live in the CLI, so the worst case is more prompts; doctor warns about repo paths with spaces |
 | 19 | **Disk use**: a runtime is about 1.4 GB, the toolchain about 0.8 GB while building, each bottle about 0.6 GB plus the game; clones are free only on the same APFS volume (rel-22, devtools-48) | space pressure | pre-checks (44); the toolchain is deleted after the build; clones by default |
 | 20 | **The rename to bottlesmith** (D1) | the user may prefer "gameport" | a single search-and-replace before the first commit; the decision rests on the brief's own rule |
+
+> **Amended (DOC-12):** risk 3's "self-test before any switch" holds for the default engine for new games only. A
+> `--game` switch assembles the engine if needed but runs no self-test (§6.5, SPEC R-RT-13). The gameport-update
+> skill proves the engine a moved game names with `selftest all --engine <id> --require-d3dmetal` (without
+> `--require-d3dmetal` on a `+none` engine) before the game's test launch, unless that engine's self-test passed
+> already.
 
 ### 16.2 Open questions for the main session or the user
 

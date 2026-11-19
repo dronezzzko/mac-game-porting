@@ -40,10 +40,13 @@ next game, or the default.
 
 ## Roll back
 
-`gameport gptk rollback` and `gameport runtime rollback` re-apply the previous history entry for the default;
-`--game <game-id>` does it for one game, restoring the prefix snapshot when the Wine version differs. 96 means
-there is nothing earlier to go back to. A game's rollback is refused with 92 while it runs: run
-`gameport game stop <game-id>` first.
+`gameport gptk rollback` and `gameport runtime rollback` re-apply the previous history entry for the default.
+With `--game <game-id>`, `gptk rollback` goes back over the game's newest switch that changed its GPTK build, and
+`runtime rollback` over its newest one that changed its runtime. When that switch is still the game's newest
+change, the rollback undoes it, and when the switch changed the runtime, that undo restores the prefix snapshot
+taken before it. When another change came after the switch, the rollback is a new switch instead: it takes a new
+pre-switch snapshot and restores nothing. 96 means there is nothing earlier to go back to. A game's rollback is
+refused with 92 while it runs: run `gameport game stop <game-id>` first.
 
 When a game's rollback would restore that snapshot, it ends with 20 and changes nothing yet: the whole bottle,
 saved games included, would go back to how it was before the switch. Ask with AskUserQuestion, header "Roll

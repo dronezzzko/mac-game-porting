@@ -29,10 +29,11 @@ for the user's Terminal is it an absolute path without the `..` parts. Short for
 
 1. **Only documented settings.** Offer only the keys `game settings <id>` lists for this game with `available`
    true, and of a key with `values`, only the values whose own `available` is true, in their exact spelling. For a
-   key or value that is not available, say why in plain words from its `reasons` instead of offering it: `game set`
-   refuses it with 2. [references/settings.md](references/settings.md) explains each one (read it when you map the
-   user's goal to a setting). Never invent a key, set an environment variable or registry value by hand, or edit
-   anything in the bottle or the game folder.
+   key or value that is not available, say why in plain words from its `reasons` instead of offering it (the
+   `dll_overrides.<dll>` row has none: it is unavailable only while the game's main program is not recorded);
+   `game set` refuses it with 2. [references/settings.md](references/settings.md) explains each one (read it
+   when you map the user's goal to a setting). Never invent a key, set an environment variable or registry value
+   by hand, or edit anything in the bottle or the game folder.
 2. **One setting per change, asked first.** Ask with AskUserQuestion before every `game set` or `game unset`;
    neither is pre-approved, so the user also approves its permission prompt. Keep or undo each change before the
    next; the CLI refuses a second pending change with 94, and `game set` takes exactly one `KEY=VALUE`.

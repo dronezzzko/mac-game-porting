@@ -124,7 +124,9 @@ plainly that D3DMetal is not available and which fallback the game gets. Ask, he
 references/gptk-import.md and plan again). For "Change something", ask what to change and plan again. On **24**
 here, links in the game folder lead out of it, dangle or loop (`data.links`): say so, never call it another Wine
 prefix, and ask "Leave them out (Recommended)", which adds `--allow-foreign-source` and leaves them out of the
-copy, or "Stop".
+copy, or "Stop". With `--in-place` there is no copy, so nothing can be left out and the game could still follow
+those links out of its folder: ask "Port a copy instead (Recommended)", which drops `--in-place` and adds
+`--allow-foreign-source`, or "Stop".
 
 ### 3. Port
 

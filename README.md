@@ -109,11 +109,11 @@ it) follows the same rule, and `--yes` approves a plan, never a licence or a del
   its size and sha256 match `data/pins.json`. It holds no Apple files (rt-17).
 - **GPTK.** Setup imports Apple's D3DMetal from your own image after you accept Apple's licence: it reads the
   licence before mounting anything, mounts the image read-only, checks Apple's code signatures, the layout and
-  the version, refuses native code outside Apple's two signed components ([52](#exit-52)), checks every file's
-  hash against the builds it has on record, and copies the files unmodified (gptk-12, gptk-13, gptk-22, gptk-23,
-  gptk-32). A build that is not on record, or differs from its record, imports with a warning that names the
-  differences, and brings only Apple's documented layout. The D3DMetal 4.0b3 libraries are x86_64 only, so everything runs under Rosetta 2
-  (rt-41).
+  the version, refuses native code outside Apple's two signed components ([52](#exit-52), or [54](#exit-54) for
+  one without x86_64 code), checks every file's hash against the builds it has on record, and copies the files
+  unmodified (gptk-12, gptk-13, gptk-22, gptk-23, gptk-32). A build that is not on record, or differs from its
+  record, imports with a warning that names the differences, and brings only Apple's documented layout. The
+  D3DMetal 4.0b3 libraries are x86_64 only, so everything runs under Rosetta 2 (rt-41).
 - **Engine.** An engine is one runtime plus one GPTK build: an APFS clone of the runtime with Apple's files laid
   over it byte for byte, as Apple's Read Me describes (gptk-16). Before it becomes the default for new games, it
   must pass the D3D11 and D3D12 self-tests, which prove D3DMetal rendered by two signals: the adapter D3DMetal
@@ -176,7 +176,7 @@ Stage-1 options go after `--`; `./setup` refuses any other option before it (exi
 
 | Stage-1 option | What it does |
 |---|---|
-| `--gptk PATH` | import GPTK from this `.dmg`, mounted volume or folder instead of looking in `/Volumes` and `~/Downloads`; a folder must hold `redist/lib` and, for a build gameport knows, Apple's three notices. A PATH that names no GPTK image stops setup before its first step, with [30](#exit-30) when nothing is there or [54](#exit-54) when it is not a GPTK image, and `--dry-run` and `--check` say so |
+| `--gptk PATH` | import GPTK from this `.dmg`, mounted volume or folder instead of looking in `/Volumes` and `~/Downloads`; a folder must hold `redist/lib` and, for a build gameport knows, Apple's three notices. A PATH that names no GPTK image stops stage 1 before its first step, with [30](#exit-30) when nothing is there or [54](#exit-54) when it is not a GPTK image; stage 0 may first install the Command Line Tools, Rosetta or Homebrew. `--dry-run` and `--check` say so once they reach stage 1 |
 | `--no-gptk` | set up without GPTK on purpose (exit 0) |
 | `--accept-gptk-license` | accept Apple's GPTK licence without the prompt (type it yourself, after reading it: the flag only names the file that holds the text) |
 | `--keep-toolchain` | keep the compiler used for the test programs instead of deleting it after the build |
@@ -270,6 +270,7 @@ after `--`, so a name that starts with `-` stays a path.
 | `bin/gameport game recipe <id> --export` | export the game's recipe |
 | `bin/gameport gptk import -- '<dmg>'` | import Apple's libraries from your image (at a terminal it prints the licence first), then list the games still on a provisional backend |
 | `bin/gameport gptk list` | list imported GPTK builds; `runtime list` does the same for runtimes |
+| `bin/gameport gptk rollback --game <id>` | move one game back to its previous GPTK build; `runtime rollback --game <id>` does the same for its runtime. When the switch it goes back over is still the game's newest change, it undoes that change; if that switch changed the runtime, the undo puts back the snapshot from before it, saved games included, so it asks you to type the game's id. Without a terminal, or with anything else typed, it stops with [20](#exit-20) and names `bin/gameport game undo <id> --confirm <id>`, which does the same undo. When another change came after that switch, it moves the game back with a new switch, which puts nothing back |
 | `bin/gameport selftest all` | prove that an engine renders D3D11 and D3D12 and plays media |
 | `bin/gameport store steam install` | install the Windows Steam client into its own bottle (best effort) |
 | `bin/gameport uninstall --dry-run` | show what an uninstall would remove |
@@ -377,8 +378,9 @@ changed, the D3DMetal cache folders it recorded, and `~/Library/Caches/gameport-
 
 It exits 0, or [95](#exit-95) with the list of what is left. `./setup --uninstall` runs the same uninstaller;
 without Python it prints the root and launcher paths so you can remove them by hand. `./setup` installs
-everything again later; if the uninstall listed files that are not gameport's in the root, move them out of it
-first, or setup refuses the folder ([45](#exit-45)).
+everything again later. If the uninstall listed files that are not gameport's in the root, move them out of it
+first: until then every command but `bin/gameport doctor` and `bin/gameport help` refuses the root
+([45](#exit-45)), `./setup` and `bin/gameport uninstall --delete-games` included.
 
 ## Legal notes
 
@@ -485,9 +487,9 @@ the error output prints it ready to type.
 | <a id="exit-46"></a>46 | `NOT_ADMIN_ACCOUNT` | host | the account is not in the admin group (`dseditgroup` rc 67) | Ask an administrator to run `./setup`. |
 | <a id="exit-50"></a>50 | `NETWORK` | download | curl failed after retries (the `.part` file is kept), or an `--offline` run found a pinned archive in neither the download cache nor DIR | Rerun to resume the download. Only setup's Wine runtime and llvm-mingw archives can come from files you already have, with `./setup -- --offline DIR`. |
 | <a id="exit-51"></a>51 | `CHECKSUM_MISMATCH` | trust | the size or sha256 differs from the pin | The partial file was deleted. Rerun, and report it if it happens again. |
-| <a id="exit-52"></a>52 | `SIGNATURE_INVALID` | trust | the Apple code requirement fails (codesign rc 1 or 3); native code in a GPTK image outside Apple's two signed components; wrong package signer or team; invalid Authenticode | Nothing was imported. Download the file again from its vendor. |
+| <a id="exit-52"></a>52 | `SIGNATURE_INVALID` | trust | the Apple code requirement fails (codesign rc 1 or 3); native code in a GPTK image outside Apple's two signed components (54 when that code has no x86_64 slice); wrong package signer or team; invalid Authenticode | Nothing was imported. Download the file again from its vendor. |
 | <a id="exit-53"></a>53 | `QUARANTINE_BLOCKED` | trust | a quarantined executable under the gameport root does not match its manifest hash, or Gatekeeper rejects a file gameport built | Run `gameport setup --repair`. |
-| <a id="exit-54"></a>54 | `GPTK_IMAGE_INVALID` | trust | not an evaluation-environment image, wrong layout, major version not 4, nested image missing, links in `redist/lib` that lead outside it, a known build whose three notices are missing or differ from `data/gptk-builds.json`, or a Safari `.download` partial | Download the evaluation environment image again from Apple. |
+| <a id="exit-54"></a>54 | `GPTK_IMAGE_INVALID` | trust | not an evaluation-environment image, wrong layout, major version not 4, nested image missing, native code in `redist/lib` without an x86_64 slice, links in `redist/lib` that lead outside it, a known build whose three notices are missing or differ from `data/gptk-builds.json`, or a Safari `.download` partial | Download the evaluation environment image again from Apple. |
 | <a id="exit-55"></a>55 | `IMAGE_ATTACH_FAILED` | trust | `diskutil image attach` and the hdiutil fallback both failed | Download the image again: it is corrupt or incomplete. |
 | <a id="exit-56"></a>56 | `RUNTIME_INCOMPATIBLE` | trust | ntdll lacks `__wine_unix_call_dispatcher`, winemac lacks `_macdrv_functions`, wrong architecture, the media plugins are missing, or links in the archive lead outside it | Use a pinned runtime that is GPTK-capable (`gameport runtime list`). |
 | <a id="exit-57"></a>57 | `UNPINNED_ARTIFACT` | trust | a local archive or runtime that is not in `pins.json` | Use a runtime pinned in `data/pins.json` (`gameport runtime list`). |
