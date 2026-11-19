@@ -3,8 +3,8 @@
 `<runtime>+<gptk-id>` is assembled in <root>/tmp staging the way spike B did (spike-105 to spike-108):
 clone the runtime with `cp -c -R`, `ditto` the imported redist/lib over wine/lib, add the MetalFX names from
 Apple's Read Me (nvngx.dll a byte-identical copy of nvngx-on-metalfx.dll, nvngx.so a symlink to
-libd3dshared; gptk-15), check, make it read-only and rename it into engines/. `<runtime>+none` is a link to
-the runtime itself.
+libd3dshared; gptk-15), copy Apple's three notices into apple-notices/ beside it (gptk-31), check, make it
+read-only and rename it into engines/. `<runtime>+none` is a link to the runtime itself.
 Each engine's engine.json records its self-test: "unproven" until a self-test passes (mark_selftest).
 """
 
@@ -27,6 +27,7 @@ LIB = "wine/lib"
 METALFX_SOURCE = "wine/x86_64-windows/nvngx-on-metalfx.dll"
 METALFX_DLL = "wine/x86_64-windows/nvngx.dll"
 METALFX_SO = "wine/x86_64-unix/nvngx.so"
+NOTICES = "apple-notices"
 PASS, UNPROVEN = "pass", "unproven"
 
 
@@ -153,8 +154,19 @@ def _run(ctx: Any, argv: list[str], stage: str, what: str) -> None:
         raise GameportError("INTERNAL", f"{tool} failed while {what}", evidence=result.evidence())
 
 
+def _gptk_docs(lib: str) -> str:
+    """gptk/<id>/docs/ beside the imported gptk/<id>/redist/lib."""
+    return os.path.join(os.path.dirname(os.path.dirname(lib)), "docs")
+
+
+def _notices_tree(folder: str, names: tuple[str, ...] | None = None) -> filetree.Tree:
+    tree = filetree.snapshot(folder)
+    return {f"{NOTICES}/{rel}": item for rel, item in tree.items() if names is None or rel in names}
+
+
 def overlay_problems(engine_root: str, lib: str) -> list[str]:
-    """Everything that differs from Apple's copy: overlay bytes and links, the MetalFX names, the bridges."""
+    """Everything that differs from Apple's copy: overlay bytes and links, the MetalFX names, the bridges,
+    and Apple's notices, which must equal the copy's own."""
     gptk_tree = filetree.snapshot(lib)
     engine_lib = os.path.join(engine_root, LIB)
     actual = {rel: filetree.entry(os.path.join(engine_lib, rel)) for rel in gptk_tree}
@@ -163,7 +175,27 @@ def overlay_problems(engine_root: str, lib: str) -> list[str]:
     dll = filetree.entry(os.path.join(engine_lib, METALFX_DLL))
     if dll is None or dll.get("sha256") != gptk_tree.get(METALFX_SOURCE, {}).get("sha256"):
         problems.append(f"{METALFX_DLL} is not a byte-identical copy of {METALFX_SOURCE}")
-    return problems + gptk_verify.check_bridges(engine_lib, extra=("nvngx",))
+    notices = filetree.differences(
+        _notices_tree(_gptk_docs(lib), gptk_verify.DOCS), _notices_tree(os.path.join(engine_root, NOTICES))
+    )
+    return problems + gptk_verify.check_bridges(engine_lib, extra=("nvngx",)) + notices
+
+
+def apple_notices(root: str, path: str) -> str | None:
+    """The apple-notices/ folder of the GPTK engine that holds path as one of Apple's files (redist/lib's
+    layout or a MetalFX name), or None for any other file."""
+    rel = os.path.relpath(os.path.abspath(path), layout.engines_dir(root)).replace(os.sep, "/")
+    eid, _, inner = rel.partition("/")
+    member = inner[len(LIB) + 1 :] if inner.startswith(LIB + "/") else ""
+    if eid in ("", ".", "..") or not member:
+        return None
+    try:
+        gptk_id = layout.split_engine_id(eid)[1]
+    except ValueError:
+        return None
+    if gptk_id is None or not (gptk_verify.in_layout(member) or member in (METALFX_DLL, METALFX_SO)):
+        return None
+    return os.path.join(layout.engine_dir(root, eid), NOTICES)
 
 
 def _clone(ctx: Any, runtime_id: str, stage: str) -> None:
@@ -188,6 +220,16 @@ def _overlay(ctx: Any, lib: str, stage: str, gptk_id: str) -> None:
     _run(ctx, [DITTO, source, target], stage, "copying nvngx-on-metalfx.dll to nvngx.dll")
     ctx.host.remove(os.path.join(engine_lib, METALFX_SO))
     ctx.host.symlink(gptk_verify.BRIDGE_TARGET, os.path.join(engine_lib, METALFX_SO))
+
+
+def _add_notices(ctx: Any, lib: str, stage: str) -> None:
+    """Apple's notices travel with every copy of its files (gptk-31): the copy's own, into apple-notices/."""
+    docs, notices = _gptk_docs(lib), ctx.host.makedirs(os.path.join(stage, NOTICES))
+    for name in gptk_verify.DOCS:
+        source = os.path.join(docs, name)
+        if os.path.isfile(source) and not os.path.islink(source):
+            with open(source, "rb") as handle:
+                ctx.host.write_bytes(os.path.join(notices, name), handle.read())
 
 
 def _check_assembled(ctx: Any, stage: str, lib: str, eid: str) -> None:
@@ -223,12 +265,13 @@ def assemble(ctx: Any, runtime_id: str, gptk_id: str) -> str:
         download.require_space(host, tmp, needed, f"assembling {eid}")
         _clone(ctx, runtime_id, stage)
         _overlay(ctx, lib, stage, gptk_id)
+        _add_notices(ctx, lib, stage)
         _check_assembled(ctx, stage, lib, eid)
         overlay = {"from": os.path.relpath(lib, root), "metalfx": {"dll": METALFX_DLL, "so": METALFX_SO}}
         host.write_json(
             os.path.join(stage, "engine.json"), _new_record(eid, runtime_id, gptk_id, overlay=overlay)
         )
-        for part in layout.RUNTIME_PARTS:
+        for part in (*layout.RUNTIME_PARTS, NOTICES):
             host.chmod_tree_readonly(os.path.join(stage, part))
         filetree.publish(host, stage, final)
     except BaseException:

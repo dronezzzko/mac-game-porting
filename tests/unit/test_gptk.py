@@ -8,8 +8,10 @@ captured on the target Mac; Gatekeeper's "source=no usable signature" from plat-
 
 from __future__ import annotations
 
+import copy
 import errno
 import hashlib
+import json
 import os
 import plistlib
 import signal
@@ -19,18 +21,33 @@ from unittest import mock
 
 from tests.support.pebuilder import build_pe
 from tests.support.tmproots import make_dir, make_roots
+from tests.unit.gamekit import EXE, INSPECTION, TITLE
 from tests.unit.test_runtime import (
     DITTO,
+    LICENSE_TEXT,
     MACHO_ARM64,
     MACHO_X86_64,
     REQUIREMENT_FAILED,
+    RUNTIME_ID,
     UNSIGNED,
     GPHost,
     make_ctx,
     write,
 )
 
-from gameport import filetree, gptk, gptk_find, gptk_license, gptk_mount, gptk_store, gptk_verify, layout
+from gameport import (
+    bottle,
+    filetree,
+    gptk,
+    gptk_find,
+    gptk_license,
+    gptk_mount,
+    gptk_store,
+    gptk_verify,
+    layout,
+    recipe_check,
+    recipe_new,
+)
 from gameport.errors import GameportError
 
 CODESIGN = gptk_verify.CODESIGN
@@ -553,3 +570,213 @@ class LicenseTest(GptkCase):
         notes = gptk_license.notes(lic, self.r.root)
         self.assertEqual(len(notes), 2)
         self.assertIn("differs from the licence you accepted", notes[1])
+
+
+XATTR_REMOVE = ["/usr/bin/xattr", "-d"]
+NO_BUILDS: dict = {"schema": 1, "builds": []}
+
+
+class NativeCodeTest(GptkCase):
+    """SEC-01: native code comes only from Apple's two signed components, and a build that is not on record
+    brings only Apple's documented layout into the copy and the engines."""
+
+    def plant(self, rel: str, data: bytes) -> str:
+        return write(os.path.join(self.volume, "redist", "lib", rel), data)
+
+    def removals(self) -> list[str]:
+        return [a[-1] for a in self.host.commands() if a[:2] == XATTR_REMOVE]
+
+    def test_a_mach_o_outside_the_signed_components_is_refused(self) -> None:
+        self.host.quarantine_copies = True
+        known = self.builds
+        self.plant(f"{gptk_verify.UNIX_DIR}/ntdll.so", MACHO_X86_64 + b"not Apple's code")
+        for builds in (known, NO_BUILDS):
+            with self.subTest(known=bool(builds["builds"])):
+                self.builds = builds
+                err = self.expect("SIGNATURE_INVALID", self.run_import)
+                self.assertEqual(err.code, 52)
+                self.assertEqual(err.evidence, [f"{gptk_verify.UNIX_DIR}/ntdll.so"])
+                self.assert_nothing_left()
+        self.assertEqual(self.removals(), [], "quarantine stays on everything")
+        self.assertEqual([a for a in self.host.commands() if a[0] == DITTO], [], "nothing was copied")
+
+    def test_a_forwarder_that_is_native_code_is_refused(self) -> None:
+        self.plant(f"{gptk_verify.WINDOWS_DIR}/d3d11.dll", MACHO_X86_64)
+        err = self.expect("SIGNATURE_INVALID", self.run_import)
+        self.assertEqual(err.evidence, [f"{gptk_verify.WINDOWS_DIR}/d3d11.dll"])
+        self.assert_nothing_left()
+
+    def test_an_unrecognised_build_brings_only_apples_layout(self) -> None:
+        self.host.quarantine_copies = True
+        self.builds = NO_BUILDS
+        planted = {
+            f"{gptk_verify.WINDOWS_DIR}/ntdll.dll": build_pe(dll=True, exports=["NtClose"]),
+            f"{gptk_verify.UNIX_DIR}/winemac.so": b"not Apple's file",
+            "README.txt": b"extra",
+            "extra/notes.txt": b"extra",
+        }
+        for rel, data in planted.items():
+            self.plant(rel, data)
+        result = self.run_import()
+        self.assertEqual(result["build_status"], "unrecognised")
+        copy_lib = layout.gptk_redist_lib(self.r.root, GID)
+        for rel in [*planted, "extra"]:
+            self.assertFalse(os.path.lexists(os.path.join(copy_lib, rel)), rel)
+        record = gptk_store.read_import(self.r.root, GID)
+        self.assertEqual(set(record["files"]) & {*planted, "extra"}, set())
+        left_out = [
+            "README.txt",
+            "extra",
+            f"{gptk_verify.UNIX_DIR}/winemac.so",
+            f"{gptk_verify.WINDOWS_DIR}/ntdll.dll",
+        ]
+        self.assertEqual(record["not_imported"], left_out)
+        warning = next(w for w in result["warnings"] if "outside Apple's layout" in w)
+        self.assertIn(f"{gptk_verify.WINDOWS_DIR}/ntdll.dll", warning)
+        self.assertFalse([p for p in self.removals() for rel in planted if p.endswith(rel)])
+        self.assertEqual([c for c in gptk_store.check_build(self.ctx, GID) if c.status == "fail"], [])
+
+    def test_a_recorded_build_with_extra_files_imports_as_that_build(self) -> None:
+        self.plant(f"{gptk_verify.WINDOWS_DIR}/ntdll.dll", build_pe(dll=True, exports=["NtClose"]))
+        result = self.run_import()
+        self.assertEqual(result["build_status"], "known")
+        self.assertFalse(any("not a build gameport has on record" in w for w in result["warnings"]))
+        self.assertTrue(any(f"{gptk_verify.WINDOWS_DIR}/ntdll.dll" in w for w in result["warnings"]))
+        copy_lib = layout.gptk_redist_lib(self.r.root, GID)
+        self.assertFalse(os.path.lexists(os.path.join(copy_lib, gptk_verify.WINDOWS_DIR, "ntdll.dll")))
+
+    def test_the_unrecognised_warning_names_the_differences(self) -> None:
+        self.plant(f"{gptk_verify.WINDOWS_DIR}/d3d11.dll", build_pe(dll=True, exports=["changed"]))
+        result = self.run_import()
+        self.assertEqual(result["build_status"], "unrecognised")
+        warning = next(w for w in result["warnings"] if "not a build gameport has on record" in w)
+        self.assertIn(f"changed {gptk_verify.WINDOWS_DIR}/d3d11.dll", warning)
+        self.assertIn("unrecognised", warning)
+
+
+class NoticesTest(GptkCase):
+    """LIC-03: Apple's three notices travel with the copy; a known build must carry them as recorded."""
+
+    def record_docs(self) -> dict:
+        docs = {n: filetree.sha256_file(os.path.join(self.volume, n)) for n in gptk_verify.DOCS}
+        self.builds["builds"][0]["docs"] = docs
+        return docs
+
+    def notices_check(self):
+        return {c.name: c for c in gptk_store.check_build(self.ctx, GID)}["notices"]
+
+    def test_a_known_build_without_a_notice_is_refused(self) -> None:
+        os.remove(os.path.join(self.volume, "Read Me.rtf"))
+        err = self.expect("GPTK_IMAGE_INVALID", self.run_import)
+        self.assertEqual(err.code, 54)
+        self.assertEqual(err.evidence, ["missing Read Me.rtf"])
+        self.assert_nothing_left()
+
+    def test_a_known_build_whose_notice_differs_from_the_record_is_refused(self) -> None:
+        self.record_docs()
+        write(os.path.join(self.volume, "Acknowledgements.rtf"), b"{\\rtf1 other notices}")
+        err = self.expect("GPTK_IMAGE_INVALID", self.run_import)
+        self.assertEqual(err.evidence, ["changed Acknowledgements.rtf: sha256 differs"])
+        self.assert_nothing_left()
+
+    def test_recorded_notices_that_match_are_copied(self) -> None:
+        docs = self.record_docs()
+        self.run_import()
+        self.assertEqual(gptk_store.read_import(self.r.root, GID)["docs"], docs)
+        self.assertEqual(self.notices_check().status, "ok")
+
+    def test_an_unrecognised_build_without_a_notice_imports_with_a_warning(self) -> None:
+        self.builds = NO_BUILDS
+        os.remove(os.path.join(self.volume, "Acknowledgements.rtf"))
+        result = self.run_import()
+        self.assertTrue(any("lacks Apple's notices Acknowledgements.rtf" in w for w in result["warnings"]))
+        check = self.notices_check()
+        self.assertEqual((check.status, check.repair), ("warn", None))
+        self.assertTrue(gptk_store.intact(self.r.root, GID))
+
+    def test_a_lost_or_changed_notice_fails_the_check_and_a_reimport_restores_it(self) -> None:
+        self.run_import()
+        docs = layout.gptk_docs(self.r.root, GID)
+        os.chmod(docs, 0o755)
+        os.remove(os.path.join(docs, "Read Me.rtf"))
+        check = self.notices_check()
+        self.assertEqual((check.status, check.error), ("fail", "COPY_VERIFY_FAILED"))
+        self.assertEqual(check.evidence, ["missing docs/Read Me.rtf"])
+        self.assertFalse(gptk_store.intact(self.r.root, GID))
+        result = self.run_import()
+        self.assertEqual([s["status"] for s in result["steps"]], ["done", "done", "done"])
+        self.assertEqual(sorted(os.listdir(docs)), sorted(gptk_verify.DOCS))
+        self.assertEqual([c for c in gptk_store.check_build(self.ctx, GID) if c.status == "fail"], [])
+        os.chmod(docs, 0o755)
+        edited = os.path.join(docs, "Acknowledgements.rtf")
+        os.chmod(edited, 0o644)
+        write(edited, b"{\\rtf1 edited}")
+        self.assertEqual(self.notices_check().evidence, ["changed docs/Acknowledgements.rtf: sha256 differs"])
+        self.assertFalse(gptk_store.intact(self.r.root, GID))
+
+
+class LicenseTextTest(GptkCase):
+    """LIC-06: at a terminal the whole licence text comes before the scope and the prompt; the flag shows
+    only where the text is."""
+
+    def shown(self, stdin: str, *, accepted: bool) -> str:
+        self.ctx = make_ctx(self.host, self.r, interactive=True, stdin=stdin, json_mode=False)
+        if accepted:
+            self.run_import(accept_flag=False)
+        else:
+            self.expect("NEEDS_GPTK_LICENSE", self.run_import, accept_flag=False)
+        return self.ctx.ui.stderr.getvalue()
+
+    def test_the_full_text_comes_before_the_scope_and_the_prompt(self) -> None:
+        for stdin, accepted in (("no\n", False), ("accept\n", True)):
+            with self.subTest(stdin=stdin):
+                shown = self.shown(stdin, accepted=accepted)
+                self.assertLess(shown.index(LICENSE_TEXT.strip()), shown.index(gptk_license.SCOPE[0]))
+                self.assertLess(shown.index(gptk_license.SCOPE[1]), shown.index("Type accept to confirm"))
+        self.assertEqual(gptk_license.acceptances(self.r.root)[-1]["via"], "prompt")
+
+    def test_an_unknown_text_is_shown_too(self) -> None:
+        self.builds["builds"][0]["license_sha256"] = "0" * 64
+        shown = self.shown("no\n", accepted=False)
+        self.assertLess(shown.index(LICENSE_TEXT.strip()), shown.index("read it in full before accepting"))
+        self.assertEqual(self.attaches(), [], "nothing mounted")
+
+    def test_the_flag_shows_only_where_the_text_is(self) -> None:
+        self.ctx = make_ctx(self.host, self.r, interactive=True, json_mode=False)
+        self.run_import(accept_flag=True)
+        shown = self.ctx.ui.stderr.getvalue()
+        self.assertNotIn(LICENSE_TEXT.strip(), shown)
+        self.assertIn("accepted with --accept-gptk-license; the full text is in", shown)
+
+
+def plant_game(root: str, game_id: str, *, engine_id: str, provisional: bool) -> dict:
+    """A bottle and a recipe as port writes them; provisional marks a game ported before GPTK was imported."""
+    record = bottle.new_record(game_id, engine_id=engine_id, kind="game", sync="none", arch="x86_64", exe=EXE)
+    record["state"] = bottle.READY
+    write(layout.bottle_json(root, game_id), json.dumps(record).encode())
+    report = copy.deepcopy(INSPECTION)
+    report["backend"] = {"recommended": "dxvk", "provisional": provisional}
+    fp = {"main_exe": EXE, "main_exe_size": 3, "main_exe_sha256": "a" * 64, "file_count": 1}
+    doc = recipe_new.new_recipe(
+        game_id, TITLE, report, record, root=root, mode="copy", fp=fp, args=[], values={}
+    )
+    assert recipe_check.problems(doc) == [], recipe_check.problems(doc)
+    write(layout.game_recipe(root, game_id), json.dumps(doc).encode())
+    return doc
+
+
+class ProvisionalGamesTest(GptkCase):
+    """CR-04: after an import, the games still on a provisional backend, with the change that moves each."""
+
+    def test_the_import_lists_the_games_still_on_a_provisional_backend(self) -> None:
+        plant_game(self.r.root, "old-game", engine_id=f"{RUNTIME_ID}+none", provisional=True)
+        plant_game(self.r.root, "moved-game", engine_id=f"{RUNTIME_ID}+{GID}", provisional=True)
+        plant_game(self.r.root, "plain-game", engine_id=f"{RUNTIME_ID}+none", provisional=False)
+        result = self.run_import()
+        self.assertEqual(
+            result["provisional_games"],
+            [{"id": "old-game", "title": TITLE, "command": "gameport game set old-game engine=default"}],
+        )
+
+    def test_without_such_games_the_list_is_empty(self) -> None:
+        self.assertEqual(self.run_import()["provisional_games"], [])

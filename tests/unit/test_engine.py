@@ -9,9 +9,10 @@ import sys
 import types
 from unittest import mock
 
+from tests.support.pebuilder import build_pe
 from tests.support.tmproots import make_dir
 from tests.unit.test_gptk import GID, build_volume, builds_for
-from tests.unit.test_runtime import CHMOD, DITTO, RUNTIME_ID, RuntimeCase, diskutil_info, write
+from tests.unit.test_runtime import CHMOD, DISPATCHER, DITTO, RUNTIME_ID, RuntimeCase, diskutil_info, write
 
 from gameport import defaults, engine, filetree, gptk, gptk_mount, gptk_verify, layout
 from gameport.errors import GameportError
@@ -139,6 +140,56 @@ class AssembleTest(EngineCase):
             engine.assemble(self.ctx, RUNTIME_ID, GID)
         self.assertEqual(caught.exception.name, "SIGNATURE_INVALID")
         self.assertFalse(os.path.exists(self.top))
+
+    def test_the_engine_carries_apples_notices(self) -> None:
+        notices = os.path.join(self.top, engine.NOTICES)
+        docs = layout.gptk_docs(self.r.root, GID)
+        self.assertEqual(sorted(os.listdir(notices)), sorted(gptk_verify.DOCS))
+        for name in gptk_verify.DOCS:
+            self.assertEqual(
+                filetree.sha256_file(os.path.join(notices, name)),
+                filetree.sha256_file(os.path.join(docs, name)),
+            )
+        self.assertFalse(os.lstat(notices).st_mode & 0o222, "the notices are read-only like the parts")
+
+    def test_a_lost_notice_fails_the_check_and_assemble_restores_it(self) -> None:
+        notices = os.path.join(self.top, engine.NOTICES)
+        os.chmod(notices, 0o755)
+        os.remove(os.path.join(notices, "Acknowledgements.rtf"))
+        failed = [c for c in engine.check_engine(self.ctx, EID) if c.status == "fail"]
+        self.assertEqual([(c.name, c.error) for c in failed], [("overlay", "COPY_VERIFY_FAILED")])
+        self.assertEqual(failed[0].evidence, [f"missing {engine.NOTICES}/Acknowledgements.rtf"])
+        engine.assemble(self.ctx, RUNTIME_ID, GID)
+        self.assertEqual([c for c in engine.check_engine(self.ctx, EID) if c.status == "fail"], [])
+        self.assertTrue(os.path.isfile(os.path.join(notices, "Acknowledgements.rtf")))
+
+    def test_files_outside_apples_layout_never_reach_the_engine(self) -> None:
+        volume = build_volume(make_dir(self, "newer"), version="4.0b4")
+        lib = os.path.join(volume, "redist", "lib")
+        exports = [DISPATCHER, "__wine_unix_call", "NtClose"]
+        planted = {
+            "wine/x86_64-windows/ntdll.dll": build_pe(dll=True, exports=exports, dll_name="planted.dll"),
+            "wine/x86_64-unix/winemac.so": b"planted, not Wine's own _macdrv_functions",
+        }
+        for rel, data in planted.items():
+            write(os.path.join(lib, rel), data)
+        result = gptk.import_image(
+            self.ctx,
+            volume,
+            accept_flag=True,
+            use=False,
+            builds={"schema": 1, "builds": []},
+            pins_doc=self.doc,
+        )
+        self.assertEqual(result["build_status"], "unrecognised")
+        engine_lib = layout.engine_lib(self.r.root, result["engine"])
+        runtime_lib = os.path.join(layout.runtime_dir(self.r.root, RUNTIME_ID), "wine", "lib")
+        for rel in planted:
+            self.assertEqual(
+                filetree.sha256_file(os.path.join(engine_lib, rel)),
+                filetree.sha256_file(os.path.join(runtime_lib, rel)),
+                f"{rel} is still the runtime's own file",
+            )
 
     def test_preconditions(self) -> None:
         for args in (("not-installed", GID), (RUNTIME_ID, "9.9-1-1")):

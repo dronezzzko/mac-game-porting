@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shlex
 import shutil
 from unittest import mock
 
 from tests.support.tmproots import make_dir
-from tests.unit.test_gptk import DMG_NAME, GID, RTF, build_dmg, build_volume, builds_for
+from tests.unit.test_gptk import DMG_NAME, GID, RTF, build_dmg, build_volume, builds_for, plant_game
 from tests.unit.test_runtime import RUNTIME_ID, write
 from tests.unit.test_runtime_cmd import CliCase
 
-from gameport import filetree, gptk_license, gptk_verify, layout
+from gameport import cli, filetree, gptk_license, gptk_verify, layout
 
 EID = f"{RUNTIME_ID}+{GID}"
 NONE_EID = f"{RUNTIME_ID}+none"
@@ -186,6 +187,40 @@ class GptkCommandTest(CliCase):
         code, env = self.run_cli("gptk", "import", "--accept-gptk-license", "--", self.dmg)
         self.assertEqual((code, env["data"]["engine"]), (0, EID))
         self.assertEqual(env["data"]["default"]["default_engine"], EID)
+
+    def human(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = cli.main(
+            list(argv),
+            environ=self.env,
+            stdin=io.StringIO(""),
+            stdout=out,
+            stderr=err,
+            host_factory=self.build_host,
+            cwd=self.r.base,
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_import_lists_the_games_to_move_from_their_provisional_backend(self) -> None:
+        self.run_cli("runtime", "install", RUNTIME_ID)
+        plant_game(self.r.root, "old-game", engine_id=NONE_EID, provisional=True)
+        move = "gameport game set old-game engine=default"
+        code, out, err = self.human("gptk", "import", "--accept-gptk-license", "--", self.dmg)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            out.splitlines()[-2:],
+            [f"  Demo Game (old-game): {move}", f"GPTK {GID} is imported; engine {EID}."],
+        )
+        self.assertNotIn("Make a GPTK engine the default first", out)
+        code, env = self.run_cli("gptk", "import", "--accept-gptk-license", "--", self.dmg)
+        self.assertEqual(env["data"]["provisional_games"][0]["command"], move)
+
+    def test_import_says_to_make_a_gptk_engine_the_default_first(self) -> None:
+        self.run_cli("runtime", "install", RUNTIME_ID)
+        plant_game(self.r.root, "old-game", engine_id=NONE_EID, provisional=True)
+        code, out, err = self.human("gptk", "import", "--accept-gptk-license", "--no-use", "--", self.dmg)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Make a GPTK engine the default first: gameport gptk use {GID}", out.splitlines())
 
     def test_import_without_a_runtime_warns(self) -> None:
         code, env = self.run_cli("gptk", "import", "--accept-gptk-license", "--", self.dmg)

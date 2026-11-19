@@ -36,8 +36,22 @@ def imported_ids(root: str) -> list[str]:
     return sorted(n for n in os.listdir(folder) if os.path.isfile(layout.gptk_import_json(root, n)))
 
 
-def intact(root: str, gid: str, expected: filetree.Tree | None = None) -> bool:
-    """Imported, and the copy on disk equals its record (and expected) exactly: sha256s and link targets."""
+def _recorded_notices(record: dict[str, Any]) -> dict[str, str]:
+    docs = record.get("docs")
+    return {n: str(docs[n]) for n in gptk_verify.DOCS if n in docs} if isinstance(docs, dict) else {}
+
+
+def _notice_problems(root: str, gid: str, record: dict[str, Any]) -> list[str]:
+    """Apple's notices in gptk/<id>/docs/ against the sha256 import.json records for each of them."""
+    recorded = _recorded_notices(record)
+    return gptk_verify.notice_differences(layout.gptk_docs(root, gid), recorded, recorded, "docs/")
+
+
+def intact(
+    root: str, gid: str, expected: filetree.Tree | None = None, docs: dict[str, str] | None = None
+) -> bool:
+    """Imported, and the copy on disk equals its record (and expected) exactly: sha256s and link targets, and
+    Apple's notices (with docs, the notices' sha256 must be the recorded ones too)."""
     try:
         record = read_import(root, gid)
     except GameportError:
@@ -46,7 +60,9 @@ def intact(root: str, gid: str, expected: filetree.Tree | None = None) -> bool:
         return False
     actual = filetree.snapshot(layout.gptk_redist_lib(root, gid))
     want = record["files"] if expected is None else expected
-    return not filetree.differences(want, actual) and not filetree.differences(record["files"], actual)
+    if filetree.differences(want, actual) or filetree.differences(record["files"], actual):
+        return False
+    return not _notice_problems(root, gid, record) and (docs is None or docs == record.get("docs"))
 
 
 def d3dm_names(root: str, gid: str) -> list[str]:
@@ -56,9 +72,21 @@ def d3dm_names(root: str, gid: str) -> list[str]:
     return [str(name) for name in names] if isinstance(names, list) else []
 
 
+def _notices(root: str, gid: str, record: dict[str, Any]) -> Check:
+    """Apple's notices travel with the copy (R-LEGAL-07): a lost or changed one is repaired by a re-import."""
+    problems = _notice_problems(root, gid, record)
+    if problems:
+        detail = f"{len(problems)} of Apple's notices no longer match the import"
+        return Check("notices", "fail", detail, "COPY_VERIFY_FAILED", problems)
+    missing = [n for n in gptk_verify.DOCS if n not in _recorded_notices(record)]
+    if missing:
+        return Check("notices", "warn", "the image carried no " + ", ".join(missing))
+    return checks.ok("notices", "Apple's notices match the import")
+
+
 def check_build(ctx: Any, gid: str) -> list[Check]:
-    """`gptk verify` and doctor's gptk.<id>: the files against import.json, the layout and bridges, Apple's
-    signatures in place, the known build, the licence acceptance on record, and read-only."""
+    """`gptk verify` and doctor's gptk.<id>: the files against import.json, Apple's notices, the layout and
+    bridges, Apple's signatures in place, the known build, the licence acceptance on record, and read-only."""
     root, host = ctx.state.root, ctx.host
     record = read_import(root, gid)
     if record is None:
@@ -73,6 +101,7 @@ def check_build(ctx: Any, gid: str) -> list[Check]:
         deep=True,
         exclude=lambda rel: not rel.startswith("redist/lib/"),
     )
+    found.append(_notices(root, gid, record))
     if any(c.status == "fail" for c in found):
         return found
     for name, func in (

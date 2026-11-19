@@ -54,12 +54,27 @@ def license(ctx: Any, args: argparse.Namespace) -> dict[str, Any]:
     return {**lic.as_dict(ctx.home), "image": image, "scope": scope, "notes": notes}
 
 
+def _show_provisional(ctx: Any, gid: str, games: list[dict[str, Any]]) -> None:
+    """DESIGN 6.6: the games ported before this import, each with the one change that moves it."""
+    if not games:
+        return
+    ctx.ui.out(
+        f"{len(games)} game(s) ported before GPTK was imported still play on DXVK or vkd3d, and nothing "
+        "moves them by itself. Move each one with one recorded, reversible change, then test-launch it:"
+    )
+    if defaults.parts(defaults.current(ctx.state))[1] is None:
+        ctx.ui.out(f"Make a GPTK engine the default first: gameport gptk use {gid}")
+    for game in games:
+        ctx.ui.out(f"  {game['title']} ({game['id']}): {game['command']}")
+
+
 def import_(ctx: Any, args: argparse.Namespace) -> dict[str, Any]:
     prepare_root(ctx)
     with ctx.state.global_lock(ctx.command):
         result = gptk.import_image(ctx, args.path, accept_flag=args.accept_gptk_license, use=not args.no_use)
     for line in result["warnings"]:
         ctx.ui.warn(line)
+    _show_provisional(ctx, result["gptk"], result["provisional_games"])
     result["message"] = f"GPTK {result['gptk']} is imported" + (
         f"; engine {result['engine']}." if result["engine"] else "."
     )

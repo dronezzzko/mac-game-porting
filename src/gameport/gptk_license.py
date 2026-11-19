@@ -2,9 +2,9 @@
 
 For a .dmg the text is the image's own 'RTF ' 5002 "English SLA" resource, identical to License.rtf
 (judge-13, gptk-29); for a mounted volume or a folder it is License.rtf. The CLI accepts it only when the
-user types `accept` at a terminal prompt or passes --accept-gptk-license (DESIGN O2); otherwise
-NEEDS_GPTK_LICENSE (14) with nothing mounted or copied. Every import asks again; each acceptance goes into
-state/licenses.json.
+user types `accept` at a terminal prompt, after the whole text, the scope and where the text is saved, or
+passes --accept-gptk-license (DESIGN O2); otherwise NEEDS_GPTK_LICENSE (14) with nothing mounted or copied.
+Every import asks again; each acceptance goes into state/licenses.json.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ class LicenseText:
     text_path: str
     source: str
     known: bool
+    text: str = ""
 
     def as_dict(self, home: str) -> dict[str, Any]:
         return {
@@ -122,7 +123,7 @@ def read(host: Any, root: str, candidate: Candidate, known: set[str]) -> License
         target = text_path(root, sha)
         text = _convert(host, rtf)
     _write_if_changed(host, target, text.encode("utf-8"))
-    return LicenseText(sha, kind, target, source, sha in known)
+    return LicenseText(sha, kind, target, source, sha in known, text)
 
 
 def image_license_sha256(path: str) -> str | None:
@@ -193,7 +194,8 @@ def accept(
                 },
                 data=data,
             )
-        lines = [*scope, f"The full text is in {shown}.", *extra]
+        full = [lic.text.rstrip(), ""] if lic.text.strip() else []
+        lines = [*full, *scope, f"The full text is in {shown}.", *extra]
         if not ctx.ui.confirm_word(ACCEPT_WORD, "\n".join(lines), error_name="NEEDS_GPTK_LICENSE"):
             raise GameportError(
                 "NEEDS_GPTK_LICENSE", "the licence was not accepted; nothing was mounted or copied", data=data

@@ -2,8 +2,9 @@
 
 Layout per gptk-12/gptk-13 (7 forwarders, 7 bridges that are symlinks to ../../external/libd3dshared.dylib),
 version per gptk-25 (Info.plist and version.plist), signatures per gptk-22/gptk-23 (Apple's code
-requirement with the bundle identifier), architecture per gptk-26. The six unsigned PE DLLs are pinned only
-by the per-file sha256 in data/gptk-builds.json (gptk-24).
+requirement with the bundle identifier), architecture per gptk-26. Native code is only Apple's two signed
+components. The six unsigned PE DLLs are pinned only by the per-file sha256 in data/gptk-builds.json
+(gptk-24), so a build that is not on record brings only Apple's layout, never other files.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import os
 import plistlib
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from gameport import filetree, macho
@@ -28,7 +30,11 @@ VERSION_PLIST = "external/D3DMetal.framework/Resources/version.plist"
 D3DMETAL_BINARY = "external/D3DMetal.framework/D3DMetal"
 WINDOWS_DIR = "wine/x86_64-windows"
 UNIX_DIR = "wine/x86_64-unix"
+LAYOUT_DIRS = ("external", "wine", WINDOWS_DIR, UNIX_DIR)
 FORWARDERS = ("d3d10", "d3d11", "d3d12", "d3d12core", "dxgi", "nvapi64", "nvngx-on-metalfx")
+LAYOUT_NAMES = frozenset(
+    [f"{WINDOWS_DIR}/{name}.dll" for name in FORWARDERS] + [f"{UNIX_DIR}/{name}.so" for name in FORWARDERS]
+)
 BRIDGE_TARGET = "../../external/libd3dshared.dylib"
 DOCS = ("License.rtf", "Acknowledgements.rtf", "Read Me.rtf")
 SUPPORTED_MAJOR = "4"
@@ -148,6 +154,52 @@ def check_gatekeeper(host: Any, lib: str) -> dict[str, str]:
 def gatekeeper(host: Any, path: str) -> Any:
     argv = [SPCTL, "-a", "-t", "open", "--context", "context:primary-signature", path]
     return host.run(argv, host.system_env(), mutates=False)
+
+
+def signed_part(rel: str) -> bool:
+    """Inside one of the two components whose Apple signature check_signatures verifies."""
+    return rel in (FRAMEWORK, DYLIB) or rel.startswith(FRAMEWORK + "/")
+
+
+def in_layout(rel: str) -> bool:
+    """Part of Apple's documented redist/lib (gptk-12, gptk-13): its folders, the two signed components, the
+    forwarder DLLs and their bridges. Every parent of such an entry is one too."""
+    return rel in LAYOUT_DIRS or rel in LAYOUT_NAMES or signed_part(rel)
+
+
+def layout_part(tree: filetree.Tree) -> tuple[filetree.Tree, list[str]]:
+    """The entries of tree inside Apple's layout, and the top-most entries outside it (what lies under one
+    of those is outside too)."""
+    kept = {rel: item for rel, item in tree.items() if in_layout(rel)}
+    outside = set(tree) - set(kept)
+    return kept, sorted(rel for rel in outside if rel.rpartition("/")[0] not in outside)
+
+
+def check_native(found: dict[str, list[str]]) -> None:
+    """Native code (check_archs' Mach-O files) only inside the two signed components; otherwise
+    SIGNATURE_INVALID (52), because nothing verifies such code."""
+    unsigned = sorted(rel for rel in found if not signed_part(rel))
+    if unsigned:
+        raise GameportError(
+            "SIGNATURE_INVALID",
+            "the image holds native code outside Apple's two signed components; nothing was imported",
+            evidence=unsigned[:10],
+        )
+
+
+def notice_differences(
+    top: str, names: Iterable[str], recorded: dict[str, Any], shown: str = ""
+) -> list[str]:
+    """Each named notice must be a file in top, with the sha256 recorded for it when there is one:
+    "missing X" and "changed X: sha256 differs", X prefixed with shown."""
+    found = []
+    for name in names:
+        path = os.path.join(top, name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            found.append(f"missing {shown}{name}")
+        elif name in recorded and filetree.sha256_file(path) != recorded[name]:
+            found.append(f"changed {shown}{name}: sha256 differs")
+    return found
 
 
 def check_archs(lib: str) -> dict[str, list[str]]:

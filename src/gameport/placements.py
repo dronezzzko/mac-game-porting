@@ -2,6 +2,8 @@
 gptk-15), or the DXVK and DXMT DLLs a backend needs (DESIGN.md section 9). The file each one displaces is
 moved aside, and both are recorded with sha256 hashes in C:\\gameport\\settings\\<owner>\\, inside the prefix,
 so a snapshot of the prefix carries them. Removal puts back exactly what was there, or changes nothing (88).
+While any placed file is one of Apple's, the prefix also holds that engine's copy of Apple's notices in
+apple-notices/, outside drive_c (gptk-31).
 """
 
 from __future__ import annotations
@@ -12,12 +14,13 @@ import os
 import re
 from typing import Any
 
-from gameport import layout
+from gameport import engine, filetree, gptk_verify, layout
 from gameport.errors import GameportError
 from gameport.log import redact
 
 MANIFEST = "manifest.json"
 ORIGINALS = "originals"
+NOTICES = engine.NOTICES
 _OWNER = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 
@@ -26,6 +29,11 @@ def store(root: str, bottle_id: str, owner: str = "") -> str:
         raise ValueError(f"not a placement owner: {owner!r}")
     base = layout.bottle_tool_dir(root, bottle_id, "settings")
     return os.path.join(base, owner) if owner else base
+
+
+def notices_dir(root: str, bottle_id: str) -> str:
+    """prefix/apple-notices/: in the prefix, so a snapshot carries it with the files, and outside drive_c."""
+    return os.path.join(layout.bottle_prefix(root, bottle_id), NOTICES)
 
 
 def sha256(path: str) -> str:
@@ -146,8 +154,31 @@ def unplace(host: Any, root: str, bottle_id: str, owner: str) -> bool:
     return True
 
 
+def _sync_notices(host: Any, root: str, bottle_id: str, wanted: dict[str, list[tuple[str, str]]]) -> None:
+    """The bottle holds the notices of the engine its placed Apple files come from, and none without such."""
+    folders = {engine.apple_notices(root, src) for specs in wanted.values() for src, _ in specs}
+    source = min((folder for folder in folders if folder), default="")
+    want = {
+        name: item
+        for name, item in (filetree.snapshot(source) if source else {}).items()
+        if name in gptk_verify.DOCS and item["type"] == "file"
+    }
+    target = notices_dir(root, bottle_id)
+    if not want:
+        host.remove(target)
+        return
+    if not filetree.differences(want, filetree.snapshot(target)):
+        return
+    host.remove(target)
+    host.makedirs(target)
+    for name in sorted(want):
+        with open(os.path.join(source, name), "rb") as handle:
+            host.write_bytes(os.path.join(target, name), handle.read())
+
+
 def sync(host: Any, root: str, bottle_id: str, wanted: dict[str, list[tuple[str, str]]]) -> dict[str, list]:
-    """Make the placed files match `wanted` ({owner: [(source path, prefix-relative target)]})."""
+    """Make the placed files match `wanted` ({owner: [(source path, prefix-relative target)]}), and Apple's
+    notices with them."""
     have = placed(root, bottle_id)
     want = {owner: [(os.path.relpath(src, root), os.path.normpath(rel)) for src, rel in specs]
             for owner, specs in wanted.items()}  # fmt: skip
@@ -162,4 +193,5 @@ def sync(host: Any, root: str, bottle_id: str, wanted: dict[str, list[tuple[str,
     added = [owner for owner in sorted(want) if have.get(owner) != want[owner]]
     for owner in added:
         place(host, root, bottle_id, owner, wanted[owner])
+    _sync_notices(host, root, bottle_id, wanted)
     return {"placed": added, "removed": removed}
