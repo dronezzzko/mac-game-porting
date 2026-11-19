@@ -22,6 +22,7 @@ from tests.unit.gamekit import (
     GameWorld,
     Windows,
     make_read_only,
+    write_run,
 )
 
 from gameport import alerts, filetree, fixes, launch, layout, peers, recipe, runlogs, settings
@@ -489,6 +490,89 @@ class StopTest(unittest.TestCase):
         self.w.host.add([server, "-k"], rc=0)
         err = failure(launch.stop_game, self.w.ctx, GAME, force=True)
         self.assertEqual((err.name, err.code), ("BOTTLE_BUSY", 92))
+
+
+class ShaderCacheTest(unittest.TestCase):
+    """D3DMetal's shader-cache folder is shared by every Wine wrapper on the Mac (D-36): a folder that another
+    one makes while the game runs is never recorded as the game's, whether a test run, a launcher run or
+    `game stop` looks, so `game delete` and uninstall leave it."""
+
+    OTHER = "CrossOverGame.exe"
+
+    def world(self) -> GameWorld:
+        w = GameWorld(self)
+        w.system()
+        return w
+
+    def appear(self, w: GameWorld) -> None:
+        """The game's own cache folder and another wrapper's, made while the game runs."""
+        for name in (EXE, self.OTHER):
+            os.makedirs(os.path.join(w.cache, "d3dm", name), exist_ok=True)
+
+    def owned(self, w: GameWorld) -> list[str]:
+        manifest = w.state.manifest(reload=True)
+        return [n for n in (EXE, self.OTHER, "GalaxyClient.exe") if manifest.find(runlogs.cache_id(GAME, n))]
+
+    def test_a_test_run_records_only_its_own_program(self) -> None:
+        w = self.world()
+        w.spawn_game(hangs=True)
+        w.peers(windows=Windows(w.clock, [WINDOW], after=20), on_proof=lambda: self.appear(w))
+        self.assertEqual(failure(launch.launch_game, w.ctx, GAME, test=True).code, 23)
+        self.assertEqual(w.launch_json()["d3dm_new"], [EXE])
+        self.assertEqual(self.owned(w), [EXE])
+        code, env, _ = w.cli("--json", "game", "delete", GAME, "--confirm", GAME)
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(os.path.join(w.cache, "d3dm", EXE)))
+        self.assertTrue(os.path.isdir(os.path.join(w.cache, "d3dm", self.OTHER)), "not the game's")
+
+    def test_a_launcher_run_records_only_its_own_program(self) -> None:
+        w = self.world()
+        w.spawn_game(rc=0)
+        w.peers()
+        w.clock.tick = 40.0
+        start = w.host._popen
+
+        def running(*args):
+            process = start(*args)
+            self.appear(w)
+            return process
+
+        w.host._popen = running
+        self.assertIn("quit", launch.launch_game(w.ctx, GAME, from_launcher=True)["message"])
+        self.assertEqual(w.launch_json()["d3dm_new"], [EXE])
+        self.assertEqual(self.owned(w), [EXE])
+
+    def test_game_stop_records_only_its_own_program(self) -> None:
+        """Both ways of stopping: WM_CLOSE, and --force, which never looks up the game's folder."""
+        for force in (False, True):
+            with self.subTest(force=force):
+                w = self.world()
+                w.spawn_game(hangs=True)
+                w.peers()
+                self.assertTrue(launch.launch_game(w.ctx, GAME)["running"])
+                self.appear(w)
+                w.run(GAME)
+                other = w.host._spawn
+
+                def close(argv, env, cwd, timeout, stdin, stream, w=w, other=other):
+                    if argv[1:2] == ["taskkill"]:
+                        w.host.running.clear()
+                    return other(argv, env, cwd, timeout, stdin, stream)
+
+                w.host._spawn = close
+                self.assertTrue(launch.stop_game(w.ctx, GAME, force=force)["stopped"])
+                self.assertEqual(w.launch_json()["d3dm_new"], [EXE])
+                self.assertEqual(self.owned(w), [EXE])
+
+    def test_game_stop_after_a_run_that_names_no_program_records_nothing(self) -> None:
+        """A launch.json that names no program (edited by hand) never makes each new folder the game's."""
+        w = self.world()
+        folder = write_run(w, {runlogs.LAUNCH_JSON: json.dumps({"d3dm_before": ["GalaxyClient.exe"]})})
+        self.appear(w)
+        w.run(GAME)
+        self.assertTrue(launch.stop_game(w.ctx, GAME, force=True)["stopped"])
+        self.assertEqual(runlogs.read(folder)["d3dm_new"], [])
+        self.assertEqual(self.owned(w), [])
 
 
 class SourceTest(unittest.TestCase):

@@ -10,8 +10,10 @@ and writes a per-launch log folder. Then, by mode:
   or showed no window by the deadline, RENDER_UNPROVEN (84) when D3DMetal is required but no D3DMetal image
   is mapped in a process running the game, or its engine log names another adapter;
 - --from-launcher: waits until the game and the bottle's wineserver are gone, then alerts when it ran less
-  than 30 s or a failure signature matched. The D3DMetal shader-cache folder is listed before each launch and
-  its new entries recorded when the launch, `game stop` or the next launch looks again. stop_game() sends
+  than 30 s or a failure signature matched. The D3DMetal shader-cache folder is listed before each launch, and
+  a new entry named after the game's program is recorded as the game's when the launch, `game stop` or the
+  next launch looks again; any other new entry is left alone, since another Wine wrapper may have made it
+  (D-36). stop_game() sends
   WM_CLOSE (`wine taskkill /im <exe>`; the game quit in 1 s, spike-128) and ends the wineserver only after a
   timeout."""
 
@@ -62,7 +64,9 @@ def _finish(session: Session, before: list[str], *, watched: bool = True) -> Non
     window = None
     if watched:
         window = {"seen": True, **session.window} if session.window else {"seen": False}
-    new = runlogs.record_new_cache(session.ctx.state, session.game_id, before)
+    new = runlogs.record_new_cache(
+        session.ctx.state, session.game_id, before, only=session.plan.location.exe_name
+    )
     session.save(
         window=window,
         proof=session.proof,
@@ -307,7 +311,9 @@ def stop_game(ctx: Any, game_id: str, *, force: bool = False) -> dict[str, Any]:
     if kept:
         folder = runlogs.run_dir(state.root, bottle_id, kept[0])
         launch = runlogs.read(folder)
-        new = runlogs.record_new_cache(state, game_id, launch.get("d3dm_before"))
+        new = []
+        if launch.get("exe"):
+            new = runlogs.record_new_cache(state, game_id, launch.get("d3dm_before"), only=launch["exe"])
         runlogs.update(state, folder, stopped={"how": how, "at": utc_iso()}, d3dm_new=new)
     verb = "closed (WM_CLOSE)" if how == "closed" else "stopped (wineserver -k)"
     return {"game": game_id, "running": False, "stopped": True, "how": how, "message": f"{game_id} {verb}"}
