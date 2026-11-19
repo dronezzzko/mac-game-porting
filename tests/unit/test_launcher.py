@@ -1,19 +1,23 @@
 """The Finder launcher (DESIGN 10.2): the bundle and its Info.plist, the byte-for-byte launcher binary, ad-hoc
 signing and verification (87 on failure), the best-effort icon, never overwriting a foreign bundle (94),
-removal only when the plist and tree hash still match, verify, rebuild and --dir."""
+removal only when the plist and tree hash still match, verify, rebuild and --dir. LauncherBinaryTest builds
+launcher/launcher.c with the Command Line Tools' clang and runs it from a bundle that launcher.create made."""
 
 from __future__ import annotations
 
 import os
 import plistlib
 import stat
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
 from tests.support import pebuilder as b
+from tests.support.tmproots import remove_tree
 from tests.unit.gamekit import EXE, GAME, GameWorld
 
-from gameport import launcher, layout, peers, recipe
+from gameport import helpers_build, launcher, layout, peers, recipe, state
 from gameport.errors import GameportError
 
 CODESIGN = "/usr/bin/codesign"
@@ -21,6 +25,75 @@ SIGN = [CODESIGN, "--force", "-s", "-"]
 VERIFY = [CODESIGN, "--verify", "--strict"]
 BINARY = b"\xcf\xfa\xed\xfe launcher binary built from launcher/launcher.c"
 PNG = b"\x89PNG\r\n\x1a\n icon image"
+ALERT_HOOK = "gameport_test_alert"
+ALERT_SOURCE = r"""#include <CoreFoundation/CoreFoundation.h>
+#include <stdio.h>
+
+static void field(CFStringRef text)
+{
+    char buffer[1024];
+    fputc('\t', stderr);
+    if (text == NULL)
+        fputs("-", stderr);
+    else if (CFStringGetCString(text, buffer, sizeof buffer, kCFStringEncodingUTF8))
+        fputs(buffer, stderr);
+    else
+        fputs("?", stderr);
+}
+
+SInt32 CFUserNotificationDisplayAlert(CFTimeInterval timeout, CFOptionFlags flags, CFURLRef icon,
+                                      CFURLRef sound, CFURLRef localization, CFStringRef header,
+                                      CFStringRef message, CFStringRef ok, CFStringRef alternate,
+                                      CFStringRef other, CFOptionFlags *response)
+{
+    (void)timeout;
+    (void)flags;
+    (void)icon;
+    (void)sound;
+    (void)localization;
+    (void)response;
+    fputs("alert", stderr);
+    field(header);
+    field(message);
+    field(ok);
+    field(alternate);
+    field(other);
+    fputc('\n', stderr);
+    return 0;
+}
+"""
+FINDER_ENV = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+TOOL_MISSING = [
+    "This game could not start",
+    "gameport is missing or was moved. Run ./setup in your gameport folder; your games and saves are safe.",
+    "OK",
+    "-",
+    "-",
+]
+
+
+def output(argv: list[str]) -> str:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=120, check=True).stdout.strip()
+
+
+def build_launcher(folder: str) -> str:
+    """launcher/launcher.c built as helpers_build builds it, with CFUserNotificationDisplayAlert renamed to a
+    hook that prints each alert to stderr, so no dialog ever appears."""
+    hook = os.path.join(folder, "alert.c")
+    with open(hook, "w", encoding="utf-8") as handle:
+        handle.write(ALERT_SOURCE)
+    binary = os.path.join(folder, "launcher")
+    clang = os.path.join(output(["/usr/bin/xcode-select", "-p"]), "usr", "bin", "clang")
+    sdk = output(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"])
+    argv = [clang, *helpers_build.CFLAGS, *helpers_build.LAUNCHER_FLAGS, "-isysroot", sdk]
+    argv += ["-framework", "CoreFoundation", f"-DCFUserNotificationDisplayAlert={ALERT_HOOK}"]
+    argv += ["-o", binary, helpers_build.LAUNCHER_SOURCE, hook]
+    built = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    if built.returncode != 0:
+        raise AssertionError(f"clang could not build launcher/launcher.c:\n{built.stderr}")
+    if "_CFUserNotificationDisplayAlert" in output(["/usr/bin/nm", "-u", binary]).split():
+        raise AssertionError("the built launcher would show real alerts")
+    return binary
 
 
 def failure(func, *args, **kwargs) -> GameportError:
@@ -226,6 +299,84 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("permissions", result["warning"])
         self.assertTrue(os.path.isdir(self.app))
         self.assertEqual(len(self.codesign_calls()), 4)
+
+
+class LauncherBinaryTest(unittest.TestCase):
+    """The launcher binary in a bundle whose GameportTool is the root's bin/gameport pointer, which execs the
+    checkout's bin/gameport (state.pointer_script); run with only the PATH that a Finder launch gets."""
+
+    binary = ""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        folder = os.path.realpath(tempfile.mkdtemp(prefix="gp-launcher-binary-"))
+        cls.addClassCleanup(remove_tree, folder)
+        cls.binary = build_launcher(folder)
+
+    def setUp(self) -> None:
+        self.w = GameWorld(self)
+        self.w.system()
+        self.w.host.provider = self.w.state.extra_allowed
+        patcher = mock.patch.object(peers, "launcher_binary", return_value=self.binary)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.checkout = os.path.join(self.w.r.base, "gameport checkout")
+        self.tool_exits(0)
+        self.pointer = layout.tool_pointer(self.w.root)
+        self.point_at(self.checkout)
+        self.w.host.add(SIGN).add(VERIFY)
+        self.app = launcher.create(self.w.ctx, GAME)
+
+    def point_at(self, checkout: str) -> None:
+        """The root's bin/gameport as setup writes it from the checkout at checkout."""
+        state.State(self.w.root, self.w.host, home=self.w.home, repo=checkout).write_tool_pointer()
+
+    def tool_exits(self, code: int) -> str:
+        """The checkout's bin/gameport: prints its arguments, then exits with code."""
+        tool = os.path.join(self.checkout, "bin", "gameport")
+        os.makedirs(os.path.dirname(tool), exist_ok=True)
+        with open(tool, "w", encoding="utf-8") as handle:
+            handle.write(f'#!/bin/sh\nprintf "%s|" "$@"\nexit {code}\n')
+        os.chmod(tool, 0o755)
+        return tool
+
+    def open_launcher(self) -> tuple[int, list[list[str]], str]:
+        """(exit status, the alerts it showed, what the tool printed)."""
+        exe = os.path.join(self.app, "Contents", "MacOS", "launcher")
+        with open(exe, "rb") as built, open(self.binary, "rb") as source:
+            self.assertEqual(built.read(), source.read(), "the bundle holds the built launcher")
+        result = subprocess.run([exe], capture_output=True, text=True, timeout=60, env=FINDER_ENV)
+        alerts = [line.split("\t")[1:] for line in result.stderr.splitlines() if line.startswith("alert\t")]
+        return result.returncode, alerts, result.stdout
+
+    def test_the_tool_runs_and_its_status_comes_back_without_an_alert(self) -> None:
+        self.assertEqual(self.open_launcher(), (0, [], "game|launch|demo|--from-launcher|"))
+        self.tool_exits(83)
+        self.assertEqual(self.open_launcher(), (83, [], "game|launch|demo|--from-launcher|"))
+
+    def test_a_moved_checkout_shows_the_missing_alert_until_setup_rewrites_the_pointer(self) -> None:
+        tree = launcher.tree_sha256(self.app)
+        moved = self.checkout + " moved"
+        os.rename(self.checkout, moved)
+        self.assertEqual(self.open_launcher(), (93, [TOOL_MISSING], ""))
+        self.point_at(moved)
+        self.assertEqual(self.open_launcher(), (0, [], "game|launch|demo|--from-launcher|"))
+        self.assertEqual(launcher.tree_sha256(self.app), tree, "the bundle itself never changes")
+
+    def test_a_deleted_checkout_shows_the_missing_alert(self) -> None:
+        remove_tree(self.checkout)
+        self.assertEqual(self.open_launcher(), (93, [TOOL_MISSING], ""))
+
+    def test_the_shell_exit_codes_126_and_127_show_the_missing_alert(self) -> None:
+        os.chmod(self.tool_exits(0), 0o644)
+        self.assertEqual(self.open_launcher(), (93, [TOOL_MISSING], ""))
+        for code in (126, 127):
+            self.tool_exits(code)
+            self.assertEqual(self.open_launcher(), (93, [TOOL_MISSING], "game|launch|demo|--from-launcher|"))
+
+    def test_a_missing_pointer_shows_the_missing_alert_and_runs_nothing(self) -> None:
+        os.unlink(self.pointer)
+        self.assertEqual(self.open_launcher(), (93, [TOOL_MISSING], ""))
 
 
 if __name__ == "__main__":
