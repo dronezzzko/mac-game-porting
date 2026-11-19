@@ -128,8 +128,12 @@ def _engine_checks(ctx: Any, gid: str, *, repair: bool) -> tuple[list[checks.Che
     for eid in [e for e in engine.engine_ids(root) if layout.split_engine_id(e)[1] == gid]:
         problems = engine.overlay_problems(layout.engine_dir(root, eid), lib)
         if problems and repair:
-            engine.assemble(ctx, layout.split_engine_id(eid)[0], gid)
-            done.append(f"assembled the engine {eid} again")
+            if engine.only_notices(problems):
+                engine.restore_notices(ctx, eid, lib)
+                done.append(f"put Apple's notices back into the engine {eid}")
+            else:
+                engine.assemble(ctx, layout.split_engine_id(eid)[0], gid)
+                done.append(f"assembled the engine {eid} again")
             problems = engine.overlay_problems(layout.engine_dir(root, eid), lib)
         name, detail = ENGINE_CHECK + eid, f"the engine {eid} differs from the GPTK copy"
         found.append(

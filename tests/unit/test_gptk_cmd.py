@@ -14,7 +14,7 @@ from tests.unit.test_gptk import DMG_NAME, GID, RTF, build_dmg, build_volume, bu
 from tests.unit.test_runtime import RUNTIME_ID, write
 from tests.unit.test_runtime_cmd import CliCase
 
-from gameport import cli, filetree, gptk_license, gptk_verify, layout
+from gameport import cli, engine, filetree, gptk_license, gptk_verify, layout
 
 EID = f"{RUNTIME_ID}+{GID}"
 NONE_EID = f"{RUNTIME_ID}+none"
@@ -161,6 +161,25 @@ class GptkCommandTest(CliCase):
         self.assertEqual((code, result["repaired"]), (0, [f"assembled the engine {EID} again"]))
         self.assertEqual(os.readlink(bridge), gptk_verify.BRIDGE_TARGET)
         self.assertEqual({c["id"]: c["status"] for c in result["checks"]}[f"engine:{EID}"], "ok")
+
+    def test_an_engine_made_before_notices_travelled_gets_them_back_and_keeps_its_self_test(self) -> None:
+        self.run_cli("runtime", "install", RUNTIME_ID)
+        self.imported()
+        notices = os.path.join(layout.engine_dir(self.r.root, EID), engine.NOTICES)
+        os.chmod(notices, 0o755)
+        shutil.rmtree(notices)
+        engine.mark_selftest(self.state(), EID, "pass")
+        code, env = self.run_cli("gptk", "verify", GID)
+        self.assertEqual((code, env["name"]), (89, "COPY_VERIFY_FAILED"))
+        calls = len(self.hosts[-1].calls) if self.hosts else 0
+        code, env = self.run_cli("gptk", "verify", GID, "--repair")
+        result = env["data"]["gptk"][0]
+        self.assertEqual((code, result["repaired"]), (0, [f"put Apple's notices back into the engine {EID}"]))
+        self.assertEqual(engine.selftest_status(self.r.root, EID), engine.PASS)
+        self.assertEqual(sorted(os.listdir(notices)), sorted(gptk_verify.DOCS))
+        self.assertFalse(os.access(notices, os.W_OK), "apple-notices/ is read-only again")
+        rebuilt = [c["argv"][0] for c in self.hosts[-1].calls if c["argv"][0] in (engine.DITTO, "/bin/cp")]
+        self.assertEqual(rebuilt, [], f"no reassembly after {calls} earlier calls")
 
     def test_use_rollback_remove(self) -> None:
         self.run_cli("runtime", "install", RUNTIME_ID)

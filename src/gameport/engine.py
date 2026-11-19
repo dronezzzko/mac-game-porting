@@ -232,6 +232,23 @@ def _add_notices(ctx: Any, lib: str, stage: str) -> None:
                 ctx.host.write_bytes(os.path.join(notices, name), handle.read())
 
 
+def only_notices(problems: list[str]) -> bool:
+    """The engine's files match Apple's copy and only apple-notices/ is missing or differs."""
+    return bool(problems) and all(f"{NOTICES}/" in problem for problem in problems)
+
+
+def restore_notices(ctx: Any, eid: str, lib: str) -> None:
+    """Put Apple's notices back beside an engine's files (an engine assembled before they travelled with it,
+    or a notice changed since). Only apple-notices/ is rewritten, so the engine and its self-test stay."""
+    top = layout.engine_dir(ctx.state.root, eid)
+    folder = os.path.join(top, NOTICES)
+    if os.path.lexists(folder):
+        ctx.host.chmod_tree_user_writable(folder)
+        ctx.host.remove(folder)
+    _add_notices(ctx, lib, top)
+    ctx.host.chmod_tree_readonly(folder)
+
+
 def _check_assembled(ctx: Any, stage: str, lib: str, eid: str) -> None:
     problems = overlay_problems(stage, lib)
     problems += [f"{g.name}: {g.detail}" for g in runtime_gates.export_gates(ctx.host, stage) if not g.ok]
@@ -253,8 +270,13 @@ def assemble(ctx: Any, runtime_id: str, gptk_id: str) -> str:
         )
     lib = _gptk_lib(root, gptk_id)
     final = layout.engine_dir(root, eid)
-    if read_engine(root, eid) is not None and not overlay_problems(final, lib):
-        return eid
+    if read_engine(root, eid) is not None:
+        problems = overlay_problems(final, lib)
+        if not problems:
+            return eid
+        if only_notices(problems) and not host.dry_run:
+            restore_notices(ctx, eid, lib)
+            return eid
     stage = staging_dir(root, eid)
     host.remove(stage)
     if host.dry_run:

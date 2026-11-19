@@ -159,9 +159,14 @@ class AssembleTest(EngineCase):
         failed = [c for c in engine.check_engine(self.ctx, EID) if c.status == "fail"]
         self.assertEqual([(c.name, c.error) for c in failed], [("overlay", "COPY_VERIFY_FAILED")])
         self.assertEqual(failed[0].evidence, [f"missing {engine.NOTICES}/Acknowledgements.rtf"])
+        engine.mark_selftest(self.ctx.state, EID, "pass")
+        before = len(self.host.calls)
         engine.assemble(self.ctx, RUNTIME_ID, GID)
         self.assertEqual([c for c in engine.check_engine(self.ctx, EID) if c.status == "fail"], [])
         self.assertTrue(os.path.isfile(os.path.join(notices, "Acknowledgements.rtf")))
+        self.assertEqual(engine.selftest_status(self.r.root, EID), engine.PASS, "the self-test verdict stays")
+        copied = [c["argv"][0] for c in self.host.calls[before:] if c["argv"][0] in (engine.DITTO, "/bin/cp")]
+        self.assertEqual(copied, [], "only the notices are written; the engine is not assembled again")
 
     def test_files_outside_apples_layout_never_reach_the_engine(self) -> None:
         volume = build_volume(make_dir(self, "newer"), version="4.0b4")
