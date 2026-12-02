@@ -128,6 +128,12 @@ copy, or "Stop". With `--in-place` there is no copy, so nothing can be left out 
 those links out of its folder: ask "Port a copy instead (Recommended)", which drops `--in-place` and adds
 `--allow-foreign-source`, or "Stop".
 
+On **94** here or in step 3, a game with this id already exists (`data.id`). Run `game show <data.id>`. When it is
+the in-place port of this same folder (mode in-place, its source is this path) and this plan is a copy, ask,
+header "Existing game", "Port under a new id (Recommended)" (add `--id <data.id>-copy`, or an id the user gives,
+and plan again), "Use the existing game" (go to step 4 with that id) or "Stop". Otherwise ask "Use the existing
+game", "Port under a new id" or "Stop". Never delete the existing one.
+
 ### 3. Port
 
 ```
@@ -141,8 +147,8 @@ Use exactly the options of the approved plan. Note the game id the result gives.
 - **86**, or a call cut off by the time limit: `port --resume <id>` when the result named an id, else the same
   `port --yes` command again.
 - **81**: the installer failed or was cancelled. Show the log path; offer to run it again or stop.
-- **94**: a game with this id exists. Ask "Use the existing game" (go to step 4 with that id), "Port under a new
-  id" (add `--id <new-id>`) or "Stop". Never delete the existing one.
+- **94**: a game with this id exists. Ask as step 2 says for 94; after "Port under a new id", plan again with
+  `--id <new-id>`. Never delete the existing one.
 - **13, 14**: GPTK is missing for this plan; follow references/gptk-import.md, then plan again (step 2). **3**: the
   plan changed; show it and ask again.
 
@@ -186,8 +192,12 @@ proposal and when to stop.
    `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" game confirm <id> --main-menu yes --json --non-interactive`
 2. Make the Finder launcher:
    `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" game launcher <id> create --json --non-interactive`.
-   On 94 something gameport does not own is in the way: ask the user for another folder and add
-   `--dir '<folder>'`. Never overwrite it.
+   On 94, run `game show <id>` and tell two cases apart. This game's own launcher, which the user changed (for
+   example a custom icon pasted in Finder): the message says this game already has a launcher, or names the path
+   that `game show` gives as `launcher`. Never retry with `--dir`, and never remove it: tell the user to move it
+   away or delete it in Finder, then create the launcher again, or to keep using the one they have. Anything else
+   is something gameport does not own (another game's launcher, or a bundle gameport did not make): ask the user
+   for another folder and add `--dir '<folder>'`. Never overwrite either.
 3. Export the recipe and check it:
    `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" game recipe <id> --export --json --non-interactive`, then
    `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" recipe validate '<recipe file>' --json --non-interactive`.

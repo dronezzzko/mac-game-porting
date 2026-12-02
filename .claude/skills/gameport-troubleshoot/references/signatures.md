@@ -30,7 +30,7 @@ description and proposal always win over this page; the ids here follow the desi
 | The process is alive at 60 s with no visible window (`no-window`) | The window is hidden or stuck. | Windowed launch arguments, then `display.capture_fullscreen`. |
 | Over 60 s to the first window right after an engine install, with no error (`first-run-translation`) | Rosetta is translating the media libraries on first use. | None: launch once more and wait. |
 | "webhelper crashing too often, stopping restart" (`steam-webhelper-loop`) | Steam's built-in browser keeps crashing. | The next step of the Steam route's retry ladder. |
-| "No control data returned even though we asked for TOS?" (`steam-tos-assert`) | A known networking bug in the 4.8.3 runtime. | An opt-in pin of the newer runtime build, through gameport-update. |
+| "No control data returned even though we asked for TOS?" (`steam-tos-assert`) | A known networking bug in the 4.8.3 runtime. | None: stop and say so; a newer runtime build fixes it, and gameport does not pin one yet. |
 
 Not a failure: a Unity player's log that ends at "Setting up N worker threads for Enlighten" is normal and never
 a signature on its own.

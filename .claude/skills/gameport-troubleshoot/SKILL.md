@@ -68,8 +68,9 @@ folder.
 Run `game show <id>` (engine, backend, copy or in place, last result, any pending change), then decide:
 - **An in-place game**: first ask, header "In place": "Switch to a copy (Recommended)", "Troubleshoot in place",
   "Stop". In place, the game writes into the user's own folder and file fixes are refused (37). To switch, the
-  user types `/gameport` with the same folder (show the source path `game show` gives); the copy gets its own id,
-  and this game stays until the user removes it.
+  user types `/gameport '<source path>' --id <id>-copy`, with the source path `game show` gives: the copy needs a
+  new id, because this in-place game keeps its own (a port without `--id` stops with 94). This game stays until
+  the user removes it.
 - **A pending change without a verdict**: say what it changed, then ask "Test it now (Recommended)" (step 3, then
   keep or undo as in step 5) or "Undo it" (`game stop <id>` in case the game runs, then `game undo <id>`, as in
   step 5).
