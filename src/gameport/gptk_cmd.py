@@ -122,15 +122,18 @@ def _repair(ctx: Any, gid: str, found: list[checks.Check]) -> list[str]:
 
 def _engine_checks(ctx: Any, gid: str, *, repair: bool) -> tuple[list[checks.Check], list[str]]:
     """Every engine built from gid must hold the copy byte for byte with its bridges still links; with repair
-    a differing one is assembled again (DESIGN 11.2 gptk-dlopen: a bridge copied instead of linked, rt-21)."""
+    a differing one is assembled again (DESIGN 11.2 gptk-dlopen: a bridge copied instead of linked, rt-21), or
+    gets only its notices back, and the bottles holding Apple files from it get the same notices."""
     root, found, done = ctx.state.root, [], []
     lib = layout.gptk_redist_lib(root, gid)
     for eid in [e for e in engine.engine_ids(root) if layout.split_engine_id(e)[1] == gid]:
         problems = engine.overlay_problems(layout.engine_dir(root, eid), lib)
         if problems and repair:
             if engine.only_notices(problems):
-                engine.restore_notices(ctx, eid, lib)
+                bottles = engine.restore_notices(ctx, eid, lib)
                 done.append(f"put Apple's notices back into the engine {eid}")
+                if bottles:
+                    done.append(f"brought Apple's notices up to date in the bottle {', '.join(bottles)}")
             else:
                 engine.assemble(ctx, layout.split_engine_id(eid)[0], gid)
                 done.append(f"assembled the engine {eid} again")

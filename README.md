@@ -349,7 +349,7 @@ its row of the [exit-code table](#exit-codes).
 | macOS asks whether an app may access Documents, Downloads or Desktop | gameport is reading a game or an image you keep there: allow it, or move the file and give its new path ([16](#exit-16)) |
 | The game runs slowly | `/gameport-tune <id>`; `bin/gameport game set <id> hud.enabled=on` shows the frame rate. Quit the game first: a change while it runs, also one started from its launcher, stops with [92](#exit-92) |
 | A launcher stopped working after you moved this folder | run `./setup` here again; it rewrites the path the launchers use. A launcher made by an earlier version of gameport may show no alert at all; `bin/gameport game launcher <id> rebuild` makes it again |
-| doctor or `bin/gameport gptk verify` says an engine lacks Apple's notices or has changed ones ([89](#exit-89)) | `bin/gameport gptk verify <gptk-id> --repair` writes only the engine's `apple-notices/` again, so the engine and its self-test stay; engines assembled before the notices travelled with them need this once. For the GPTK copy's own notices, import the image again |
+| doctor or `bin/gameport gptk verify` says an engine lacks Apple's notices or has changed ones ([89](#exit-89)) | `bin/gameport gptk verify <gptk-id> --repair` writes only the engine's `apple-notices/` again, so the engine and its self-test stay, and copies them into each bottle that holds Apple's MetalFX DLLs from that engine (a bottle in use is skipped with a warning and gets them at its next change); engines assembled before the notices travelled with them need this once. For the GPTK copy's own notices, import the image again |
 
 ## Uninstall
 

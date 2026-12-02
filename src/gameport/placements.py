@@ -176,6 +176,27 @@ def _sync_notices(host: Any, root: str, bottle_id: str, wanted: dict[str, list[t
             host.write_bytes(os.path.join(target, name), handle.read())
 
 
+def _placed_now(root: str, bottle_id: str) -> dict[str, list[tuple[str, str]]]:
+    """placed() with each source as a path again, in the form sync() and _sync_notices take."""
+    return {
+        owner: [(os.path.join(root, src), rel) for src, rel in specs]
+        for owner, specs in placed(root, bottle_id).items()
+    }
+
+
+def notice_sources(root: str, bottle_id: str) -> set[str]:
+    """The apple-notices/ folders of the engines that the Apple files placed in the bottle come from."""
+    wanted = _placed_now(root, bottle_id)
+    found = {engine.apple_notices(root, src) for specs in wanted.values() for src, _ in specs}
+    return {folder for folder in found if folder}
+
+
+def sync_notices(host: Any, root: str, bottle_id: str) -> None:
+    """Bring prefix/apple-notices/ up to date with what is placed now, for an engine whose notices were put
+    back after the files were placed. The caller holds the bottle's lock."""
+    _sync_notices(host, root, bottle_id, _placed_now(root, bottle_id))
+
+
 def sync(host: Any, root: str, bottle_id: str, wanted: dict[str, list[tuple[str, str]]]) -> dict[str, list]:
     """Make the placed files match `wanted` ({owner: [(source path, prefix-relative target)]}), and Apple's
     notices with them."""

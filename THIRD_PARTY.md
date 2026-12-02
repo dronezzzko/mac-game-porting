@@ -178,7 +178,7 @@ prefix's `apple-notices/` while the MetalFX setting has placed Apple's `nvngx.dl
 (gptk-15). A build gameport knows is not imported without its three notices as `data/gptk-builds.json`
 records them (exit 54), and `bin/gameport gptk verify` and doctor report a notice lost or changed later (exit
 89). Importing the image again puts a GPTK copy's notices back, and `bin/gameport gptk verify <id> --repair`
-an engine's.
+an engine's, then those of each bottle that holds Apple's DLLs from that engine.
 
 `data/gptk-builds.json` holds only the version fields, file paths, sizes, link targets and sha256 values of
 known builds, so that an import can recognise one; it contains no Apple bytes.

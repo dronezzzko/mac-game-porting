@@ -14,7 +14,7 @@ from tests.support.tmproots import make_dir
 from tests.unit.test_gptk import GID, build_volume, builds_for
 from tests.unit.test_runtime import CHMOD, DISPATCHER, DITTO, RUNTIME_ID, RuntimeCase, diskutil_info, write
 
-from gameport import defaults, engine, filetree, gptk, gptk_mount, gptk_verify, layout
+from gameport import defaults, engine, filetree, gptk, gptk_mount, gptk_verify, layout, placements
 from gameport.errors import GameportError
 
 EID = f"{RUNTIME_ID}+{GID}"
@@ -167,6 +167,27 @@ class AssembleTest(EngineCase):
         self.assertEqual(engine.selftest_status(self.r.root, EID), engine.PASS, "the self-test verdict stays")
         copied = [c["argv"][0] for c in self.host.calls[before:] if c["argv"][0] in (engine.DITTO, "/bin/cp")]
         self.assertEqual(copied, [], "only the notices are written; the engine is not assembled again")
+
+    def test_assembling_again_brings_the_notices_into_the_bottles_on_the_engine(self) -> None:
+        """A bottle that holds MetalFX's DLLs from this engine but no notices (placed while the engine had
+        none) gets the engine's notices when the engine is assembled again."""
+        write(layout.bottle_json(self.r.root, "demo"), json.dumps({"id": "demo", "engine": EID}).encode())
+        source = os.path.join(layout.engine_lib(self.r.root, EID), engine.METALFX_DLL)
+        target = "drive_c/windows/system32/nvngx.dll"
+        placements.place(self.host, self.r.root, "demo", "d3dmetal.metalfx", [(source, target)])
+        notices = placements.notices_dir(self.r.root, "demo")
+        self.assertFalse(os.path.lexists(notices))
+        damaged = os.path.join(self.top, "wine", "lib", "wine", "x86_64-windows", "dxgi.dll")
+        os.chmod(os.path.dirname(damaged), 0o755)
+        os.chmod(damaged, 0o644)
+        write(damaged, b"not apple's file")
+        engine.assemble(self.ctx, RUNTIME_ID, GID)
+        self.assertEqual(sorted(os.listdir(notices)), sorted(gptk_verify.DOCS))
+        for name in gptk_verify.DOCS:
+            self.assertEqual(
+                filetree.sha256_file(os.path.join(notices, name)),
+                filetree.sha256_file(os.path.join(self.top, engine.NOTICES, name)),
+            )
 
     def test_files_outside_apples_layout_never_reach_the_engine(self) -> None:
         volume = build_volume(make_dir(self, "newer"), version="4.0b4")

@@ -237,9 +237,36 @@ def only_notices(problems: list[str]) -> bool:
     return bool(problems) and all(f"{NOTICES}/" in problem for problem in problems)
 
 
-def restore_notices(ctx: Any, eid: str, lib: str) -> None:
+def sync_bottle_notices(ctx: Any, eid: str) -> list[str]:
+    """Bring Apple's notices in each bottle on eid that holds Apple files placed from it up to date with the
+    engine's apple-notices/ (placements' own sync), each under its bottle's lock. A busy bottle is skipped
+    with a warning; its next recorded change brings them. Returns the bottles brought up to date."""
+    from gameport import bottle, placements  # both build on this module
+
+    root, done = ctx.state.root, []
+    folder = os.path.join(layout.engine_dir(root, eid), NOTICES)
+    for bottle_id in engine_users(root).get(eid, []):
+        if not state_mod.valid_id(bottle_id) or folder not in placements.notice_sources(root, bottle_id):
+            continue
+        try:
+            with bottle.locked(ctx.state, bottle_id, command="engine notices"):
+                placements.sync_notices(ctx.host, root, bottle_id)
+        except GameportError as err:
+            if err.name not in ("LOCKED", "BOTTLE_BUSY"):
+                raise
+            ctx.ui.warn(
+                f"the bottle {bottle_id} is in use, so Apple's notices in it were not brought up to date "
+                f"with the engine {eid}; its next change brings them, or run this again once it is free"
+            )
+            continue
+        done.append(bottle_id)
+    return done
+
+
+def restore_notices(ctx: Any, eid: str, lib: str) -> list[str]:
     """Put Apple's notices back beside an engine's files (an engine assembled before they travelled with it,
-    or a notice changed since). Only apple-notices/ is rewritten, so the engine and its self-test stay."""
+    or a notice changed since), then into the bottles that hold Apple files from it (sync_bottle_notices,
+    whose list it returns). Only apple-notices/ is rewritten, so the engine and its self-test stay."""
     top = layout.engine_dir(ctx.state.root, eid)
     folder = os.path.join(top, NOTICES)
     if os.path.lexists(folder):
@@ -247,6 +274,7 @@ def restore_notices(ctx: Any, eid: str, lib: str) -> None:
         ctx.host.remove(folder)
     _add_notices(ctx, lib, top)
     ctx.host.chmod_tree_readonly(folder)
+    return sync_bottle_notices(ctx, eid)
 
 
 def _check_assembled(ctx: Any, stage: str, lib: str, eid: str) -> None:
@@ -300,6 +328,7 @@ def assemble(ctx: Any, runtime_id: str, gptk_id: str) -> str:
         host.remove(stage)
         raise
     _record_manifest(ctx, eid, "dir", UNPROVEN)
+    sync_bottle_notices(ctx, eid)
     return eid
 
 

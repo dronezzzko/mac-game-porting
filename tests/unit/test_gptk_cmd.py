@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import shlex
 import shutil
@@ -14,7 +15,7 @@ from tests.unit.test_gptk import DMG_NAME, GID, RTF, build_dmg, build_volume, bu
 from tests.unit.test_runtime import RUNTIME_ID, write
 from tests.unit.test_runtime_cmd import CliCase
 
-from gameport import cli, engine, filetree, gptk_license, gptk_verify, layout
+from gameport import cli, engine, filetree, gptk_license, gptk_verify, layout, placements
 
 EID = f"{RUNTIME_ID}+{GID}"
 NONE_EID = f"{RUNTIME_ID}+none"
@@ -183,6 +184,29 @@ class GptkCommandTest(CliCase):
         self.assertFalse(os.access(notices, os.W_OK), "apple-notices/ is read-only again")
         rebuilt = [c["argv"][0] for c in self.hosts[-1].calls if c["argv"][0] in (engine.DITTO, "/bin/cp")]
         self.assertEqual(rebuilt, [], f"no reassembly after {calls} earlier calls")
+
+    def test_the_repair_brings_the_notices_into_the_bottles_that_hold_apples_files(self) -> None:
+        self.run_cli("runtime", "install", RUNTIME_ID)
+        self.imported()
+        notices = os.path.join(layout.engine_dir(self.r.root, EID), engine.NOTICES)
+        os.chmod(notices, 0o755)
+        shutil.rmtree(notices)
+        write(layout.bottle_json(self.r.root, "demo"), json.dumps({"id": "demo", "engine": EID}).encode())
+        source = os.path.join(layout.engine_lib(self.r.root, EID), engine.METALFX_DLL)
+        placements.place(
+            self.state().host, self.r.root, "demo", "d3dmetal.metalfx", [(source, "drive_c/nvngx.dll")]
+        )
+        code, env = self.run_cli("gptk", "verify", GID, "--repair")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(
+            env["data"]["gptk"][0]["repaired"],
+            [
+                f"put Apple's notices back into the engine {EID}",
+                "brought Apple's notices up to date in the bottle demo",
+            ],
+        )
+        bottle_notices = placements.notices_dir(self.r.root, "demo")
+        self.assertEqual(sorted(os.listdir(bottle_notices)), sorted(gptk_verify.DOCS))
 
     def test_use_rollback_remove(self) -> None:
         self.run_cli("runtime", "install", RUNTIME_ID)
