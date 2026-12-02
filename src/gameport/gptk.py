@@ -407,9 +407,12 @@ def import_image(
     pins_doc: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """`gptk import` and setup's gptk step. Raises the DESIGN 6.7 codes; returns the import summary, with
-    the games an applied import may now move off a provisional backend (none in a dry run or a check)."""
+    the games an applied import may now move off a provisional backend (none in a dry run or a check). An
+    applied import ends an earlier --no-gptk: config.json's no_gptk goes back to false."""
     importer = Importer(ctx, path, accept_flag=accept_flag, use=use, builds=builds, fs=fs, pins_doc=pins_doc)
     result = run_steps(ctx, "gptk-import", importer.steps(), mode)
+    if mode == "apply" and ctx.state.config().get("no_gptk"):
+        ctx.state.update_config(no_gptk=False)
     record = gptk_store.read_import(ctx.state.root, importer.gid) if importer.gid else None
     result.update(
         gptk=importer.gid,

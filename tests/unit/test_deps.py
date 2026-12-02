@@ -265,6 +265,9 @@ class DepsTest(unittest.TestCase):
         self.assertEqual(
             (ledger.changes(ctx.state, "my-game"), snapshots.names(self.p.root, "my-game")), ([], [])
         )
+        ctx.state.update_config(no_homebrew=True)
+        err = self.failure(deps.add_dep, ctx, "my-game", "corefonts")
+        self.assertEqual(err.next_step["command"], "./setup --with-homebrew", "the opt-out holds without it")
 
     def test_one_change_at_a_time_and_never_while_running(self) -> None:
         self.winetricks("corefonts")

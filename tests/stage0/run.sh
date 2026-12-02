@@ -722,6 +722,52 @@ test_no_homebrew() {
   expect_handoff setup --stage1 --no-homebrew
 }
 
+# record_no_homebrew ROOT VALUE: config.json in ROOT as stage 1 writes it after ./setup --no-homebrew (true).
+record_no_homebrew() {
+  /bin/mkdir -p "$1"
+  printf '{"schema": 1, "launcher_dir": "~/Applications/Gameport", "default_engine": null, "no_gptk": false, "no_homebrew": %s}\n' \
+    "$2" >"$1/config.json"
+}
+
+# An earlier --no-homebrew holds: a plain rerun, and its --check, leave Homebrew out without the flag.
+test_no_homebrew_is_kept() {
+  have clt rosetta
+  record_no_homebrew "$case_dir/home/Library/Application Support/gameport" true
+  run
+  expect_exit 0
+  expect_text "not used (an earlier --no-homebrew; ./setup --with-homebrew uses it again)"
+  expect_call "plutil [-extract] [no_homebrew] [raw] [-o] [-]"
+  expect_no_call curl
+  expect_no_call sudo
+  expect_handoff setup --stage1
+  run --check
+  expect_exit 0
+  expect_handoff setup --stage1 --check
+}
+
+test_no_homebrew_is_read_from_the_root_given() {
+  have clt rosetta
+  record_no_homebrew "$case_dir/home/Library/Application Support/gameport" false
+  record_no_homebrew "$case_dir/other root" true
+  run --dry-run -- --root "$case_dir/other root"
+  expect_exit 0
+  expect_text "not used (an earlier --no-homebrew"
+  expect_handoff setup --stage1 --dry-run --root "$case_dir/other root"
+  run --dry-run
+  expect_exit 0
+  expect_text "Homebrew            missing: download Homebrew 7.0.14"
+}
+
+test_with_homebrew_ends_the_opt_out() {
+  have clt rosetta brew
+  record_no_homebrew "$case_dir/home/Library/Application Support/gameport" true
+  run --with-homebrew
+  expect_exit 0
+  expect_text "Homebrew            installed (Homebrew 7.0.14), adopted"
+  expect_no_call "plutil [-extract] [no_homebrew]"
+  expect_handoff setup --stage1 --with-homebrew
+}
+
 test_disk_space() {
   have clt rosetta
   extra_env="FAKE_SUDO_CACHED=1 FAKE_DF_AVAILABLE=1000"
@@ -778,6 +824,11 @@ test_usage_errors() {
   run --dry-run --check
   expect_exit 2
   run --uninstall --agree-rosetta-license
+  expect_exit 2
+  run --no-homebrew --with-homebrew
+  expect_exit 2
+  expect_text "--no-homebrew and --with-homebrew cannot be combined"
+  run --uninstall --with-homebrew
   expect_exit 2
 }
 
@@ -889,7 +940,8 @@ test_admin_not_checked_without_root_steps test_homebrew_needs_desktop_session te
 test_homebrew_write_error test_homebrew_checksum_mismatch test_homebrew_shasum_unusable test_homebrew_size_mismatch
 test_homebrew_unsigned
 test_homebrew_wrong_team test_homebrew_gatekeeper_rejects test_homebrew_installer_fails
-test_homebrew_broken_after_install test_homebrew_adopted_but_broken test_no_homebrew test_disk_space
+test_homebrew_broken_after_install test_homebrew_adopted_but_broken test_no_homebrew test_no_homebrew_is_kept
+test_no_homebrew_is_read_from_the_root_given test_with_homebrew_ends_the_opt_out test_disk_space
 test_pins_damaged test_real_pins_row_is_usable test_interrupted_download test_terminated_download test_usage_errors
 test_help test_uninstall_runs_the_cli
 test_uninstall_without_python test_uninstall_by_hand_unpins_and_lists_the_note test_uninstall_nothing_there

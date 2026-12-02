@@ -232,11 +232,12 @@ def _winetricks_ready(ctx: Any) -> None:
         return
     if ctx.state.config().get("no_homebrew"):
         text = (
-            "gameport was set up with --no-homebrew, so winetricks is not available; run ./setup without it."
+            "gameport was set up with --no-homebrew, which later runs keep, so winetricks is not available; "
+            "run ./setup --with-homebrew."
         )
+        step = {"text": text, "command": "./setup --with-homebrew"}
     else:
-        text = "Run ./setup again; it installs winetricks from homebrew/core."
-    step = {"text": text, "command": "./setup"}
+        step = {"text": "Run ./setup again; it installs winetricks from homebrew/core.", "command": "./setup"}
     raise GameportError("HOMEBREW_FAILED", "winetricks is not installed", next_step=step)
 
 

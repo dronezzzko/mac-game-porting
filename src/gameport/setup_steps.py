@@ -53,7 +53,11 @@ def safely(probe: Any) -> bool:
 
 
 class Stage1:
-    """What every setup step shares: the context, the options, the runtime setup installs and the outcome."""
+    """What every setup step shares: the context, the options, the runtime setup installs and the outcome.
+
+    The opt-outs hold across runs: no_gptk is --no-gptk, or config.json's no_gptk while no --gptk PATH is
+    given (a successful GPTK import clears it, gptk.import_image); no_homebrew is --no-homebrew, or
+    config.json's no_homebrew, unless --with-homebrew clears it."""
 
     def __init__(self, ctx: Any, args: Any) -> None:
         self.ctx, self.args = ctx, args
@@ -63,6 +67,20 @@ class Stage1:
         self.row = pins.runtime_pin(self.runtime_id, self.doc)
         self._probes: dict[str, dict[str, Any]] = {}
         self.formulae: list[dict[str, Any]] = []
+        recorded = self._recorded_config()
+        self.recorded_no_gptk = bool(recorded.get("no_gptk"))
+        self.no_gptk = bool(args.no_gptk) or (self.recorded_no_gptk and not args.gptk)
+        self.no_homebrew = (bool(args.no_homebrew) or bool(recorded.get("no_homebrew"))) and not bool(
+            args.with_homebrew
+        )
+
+    def _recorded_config(self) -> dict[str, Any]:
+        """config.json as an earlier run left it; unreadable counts as nothing recorded (the root step then
+        fails with the real error)."""
+        try:
+            return self.state.config()
+        except GameportError:
+            return {}
 
     def _runtime(self) -> str:
         """The default engine's runtime when installed and pinned, else the pinned default (DESIGN 3.4)."""
@@ -89,7 +107,8 @@ class Stage1:
     # root ----------------------------------------------------------------------------------------------
 
     def wanted_config(self) -> dict[str, bool]:
-        return {"no_gptk": bool(self.args.no_gptk), "no_homebrew": bool(self.args.no_homebrew)}
+        """The opt-outs config.json records: a --gptk PATH run keeps no_gptk until its import succeeds."""
+        return {"no_gptk": bool(self.args.no_gptk) or self.recorded_no_gptk, "no_homebrew": self.no_homebrew}
 
     def default_link_ok(self) -> bool:
         """The default root path is the root itself, or a link to it (setup --root, DESIGN 4.1)."""
@@ -174,7 +193,7 @@ class Stage1:
             check = self.probe(item)
             if check["status"] == "ok":
                 entries.append(self._system_entry(entry_id, item, check))
-        homebrew = None if self.args.no_homebrew else self.probe("homebrew")
+        homebrew = None if self.no_homebrew else self.probe("homebrew")
         if homebrew is not None and homebrew["status"] == "ok":
             previous = self.state.manifest().find("homebrew")
             entries.append(brew.homebrew_entry(homebrew, self.stage0_environ(), previous=previous))
@@ -361,6 +380,6 @@ class Stage1:
 
     def base_steps(self) -> list[Step]:
         found = [self.root_step(), self.stage0_step()]
-        if not self.args.no_homebrew:
+        if not self.no_homebrew:
             found.append(self.brew_step())
         return [*found, self.runtime_step(), self.helpers_step()]

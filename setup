@@ -83,8 +83,8 @@ repo=$(cd -P "$here" && pwd -P)
 
 usage() {
   printf '%s\n' \
-    "usage: ./setup [--dry-run | --check] [--non-interactive] [--agree-rosetta-license] [--no-homebrew]" \
-    "               [--uninstall] [-- OPTIONS]" \
+    "usage: ./setup [--dry-run | --check] [--non-interactive] [--agree-rosetta-license]" \
+    "               [--no-homebrew | --with-homebrew] [--uninstall] [-- OPTIONS]" \
     "" \
     "Sets this Mac up for gameport: Apple's Command Line Tools (through Apple's own dialog), Rosetta 2 (after" \
     "you accept Apple's licence) and Homebrew (adopted when present), then runs bin/gameport setup --stage1." \
@@ -94,7 +94,8 @@ usage() {
     "  --non-interactive        never prompt: an answer only you can give ends the run with its own exit code" \
     "  --agree-rosetta-license  accept Apple's software licence agreement for Rosetta without the prompt (type it" \
     "                           yourself); $APPLE_TERMS" \
-    "  --no-homebrew            set up without Homebrew (no winetricks)" \
+    "  --no-homebrew            set up without Homebrew (no winetricks); later runs keep this choice" \
+    "  --with-homebrew          use Homebrew and winetricks again after an earlier --no-homebrew" \
     "  --uninstall              remove what gameport installed (runs bin/gameport uninstall)" \
     "  -- OPTIONS               pass OPTIONS to stage 1 (or to the uninstaller), for example:" \
     "                           ./setup -- --gptk ~/Downloads/Evaluation_environment_for_Windows_games.dmg"
@@ -258,6 +259,41 @@ probe_rosetta() {
   fi
 }
 
+# find_root ARGS: the gameport root as bin/gameport finds it: --root DIR among the stage-1 ARGS, else
+# GAMEPORT_ROOT, else the default path (a link there leads to the root that setup --root made).
+find_root() {
+  root=${GAMEPORT_ROOT:-}
+  take_root=0
+  for arg in "$@"; do
+    if [ "$take_root" = 1 ]; then
+      root=$arg
+      take_root=0
+      continue
+    fi
+    case $arg in
+    --root) take_root=1 ;;
+    --root=*) root=${arg#--root=} ;;
+    esac
+  done
+  default_root="${HOME:-}/Library/Application Support/gameport"
+  root=${root:-$default_root}
+  case $root in
+  "~"/*) root=${HOME:-}/${root#"~"/} ;;
+  esac
+}
+
+# recorded_homebrew_choice ARGS: an earlier --no-homebrew holds: config.json in the root records it, and
+# plutil prints a JSON boolean as true or false (build-89, build-180). --with-homebrew ends it.
+recorded_homebrew_choice() {
+  find_root "$@"
+  config=$root/config.json
+  if [ -f "$config" ] && value=$("$PLUTIL" -extract no_homebrew raw -o - "$config" 2>/dev/null) &&
+    [ "$value" = true ]; then
+    no_homebrew=1
+    homebrew_recorded=1
+  fi
+}
+
 probe_brew() {
   brew=missing
   brew_version=
@@ -332,7 +368,13 @@ print_plan() {
   esac
   case $brew in
   present) printf '  Homebrew            installed (Homebrew %s), adopted\n' "$brew_version" ;;
-  skip) printf '  Homebrew            not used (--no-homebrew)\n' ;;
+  skip)
+    if [ "$homebrew_recorded" = 1 ]; then
+      printf '  Homebrew            not used (an earlier --no-homebrew; ./setup --with-homebrew uses it again)\n'
+    else
+      printf '  Homebrew            not used (--no-homebrew)\n'
+    fi
+    ;;
   broken) printf '  Homebrew            installed but broken: %s\n' "$brew_problem" ;;
   *)
     printf '  Homebrew            missing: download Homebrew %s (%s bytes), check its size, sha256, signature\n' \
@@ -620,24 +662,7 @@ install_homebrew() {
 }
 
 uninstall_by_hand() {
-  root=${GAMEPORT_ROOT:-}
-  take_root=0
-  for arg in "$@"; do
-    if [ "$take_root" = 1 ]; then
-      root=$arg
-      take_root=0
-      continue
-    fi
-    case $arg in
-    --root) take_root=1 ;;
-    --root=*) root=${arg#--root=} ;;
-    esac
-  done
-  default_root="$HOME/Library/Application Support/gameport"
-  root=${root:-$default_root}
-  case $root in
-  "~"/*) root=$HOME/${root#"~"/} ;;
-  esac
+  find_root "$@"
   config=$root/config.json
   launchers=$HOME/Applications/Gameport
   if [ -f "$config" ] && value=$("$PLUTIL" -extract launcher_dir raw -o - "$config" 2>/dev/null); then
@@ -730,8 +755,11 @@ uninstall() {
 }
 
 hand_off() {
-  if [ "$no_homebrew" = 1 ]; then
+  if [ "$no_homebrew" = 1 ] && [ "$homebrew_recorded" = 0 ]; then
     set -- --no-homebrew "$@"
+  fi
+  if [ "$with_homebrew" = 1 ]; then
+    set -- --with-homebrew "$@"
   fi
   if [ "$non_interactive" = 1 ]; then
     set -- --non-interactive "$@"
@@ -750,6 +778,8 @@ mode=apply
 non_interactive=0
 agree_rosetta=0
 no_homebrew=0
+with_homebrew=0
+homebrew_recorded=0
 uninstall_mode=0
 passing=0
 argc=$#
@@ -773,6 +803,7 @@ while [ "$argi" -lt "$argc" ]; do
   --non-interactive) non_interactive=1 ;;
   --agree-rosetta-license) agree_rosetta=1 ;;
   --no-homebrew) no_homebrew=1 ;;
+  --with-homebrew) with_homebrew=1 ;;
   --uninstall) uninstall_mode=1 ;;
   -h | --help)
     usage
@@ -781,8 +812,11 @@ while [ "$argi" -lt "$argc" ]; do
   *) usage_error "unknown option: $arg" ;;
   esac
 done
+if [ "$no_homebrew" = 1 ] && [ "$with_homebrew" = 1 ]; then
+  usage_error "--no-homebrew and --with-homebrew cannot be combined"
+fi
 if [ "$uninstall_mode" = 1 ]; then
-  if [ "$mode" = check ] || [ "$agree_rosetta" = 1 ] || [ "$no_homebrew" = 1 ]; then
+  if [ "$mode" = check ] || [ "$agree_rosetta" = 1 ] || [ "$no_homebrew" = 1 ] || [ "$with_homebrew" = 1 ]; then
     usage_error "--uninstall goes only with --dry-run, --non-interactive and the uninstaller's options after --"
   fi
 fi
@@ -806,6 +840,9 @@ if [ "$uninstall_mode" = 1 ]; then
 fi
 probe_clt
 probe_rosetta
+if [ "$no_homebrew" = 0 ] && [ "$with_homebrew" = 0 ]; then
+  recorded_homebrew_choice "$@"
+fi
 probe_brew
 if [ "$brew" = missing ]; then
   read_pins

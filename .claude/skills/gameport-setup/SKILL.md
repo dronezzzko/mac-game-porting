@@ -68,7 +68,11 @@ the shell wrapper, saying the Command Line Tools are not installed), nothing is 
 
 - **0**: the Mac is ready. List any warnings in plain words. To confirm that nothing is pending, run
   `"${CLAUDE_SKILL_DIR}/../../../bin/gameport" setup --check --json --non-interactive` (0: nothing to do; 3: work
-  is pending, so the user runs `./setup`). A `games.<id>` warning names a game ported before GPTK was imported
+  is pending, so the user runs `./setup`). A `--no-gptk` or `--no-homebrew` the user chose once is recorded and
+  holds for every later run, plain `./setup` and `setup --check` included: doctor shows it as the `gptk` warning
+  "you chose --no-gptk" or the `homebrew` skip "not used (--no-homebrew)". Only when the user asks to undo it:
+  `./setup --with-homebrew` brings Homebrew and winetricks back, and importing an image
+  (references/gptk-import.md) brings GPTK in. A `games.<id>` warning names a game ported before GPTK was imported
   that still plays on DXVK or vkd3d; a `./setup` run that imported GPTK lists the same games in Terminal (in
   `setup --json`, as `data.provisional_games`). Give its `next_step.command`
   (`gameport game set <id> engine=default`), and say that `/gameport-update` moves such games one at a time,

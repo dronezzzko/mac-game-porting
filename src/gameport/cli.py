@@ -43,8 +43,8 @@ BACKENDS = "auto|d3dmetal|dxvk|wined3d|dxmt"
 LEAVES: list[tuple[str, str, tuple[Any, ...], str | None]] = [
     ("setup", "set up this Mac (./setup runs this as --stage1)",
      (("--dry-run", "--check"), "--repair", ("--gptk PATH", "--no-gptk"), "--accept-gptk-license",
-      "--no-homebrew", "--keep-toolchain", "--skip-selftest", "--offline DIR", "--root DIR>setup_root",
-      "--stage1"), None),
+      ("--no-homebrew", "--with-homebrew"), "--keep-toolchain", "--skip-selftest", "--offline DIR",
+      "--root DIR>setup_root", "--stage1"), None),
     ("doctor", "check this Mac and the gameport state", ("--deep", "--strict", "--game ID"), None),
     ("uninstall", "remove what gameport installed (games are kept)",
      ("--dry-run", "--delete-games", "--keep-downloads", "--remove-brew-formulae", "--confirm WORD*"), None),
@@ -121,9 +121,12 @@ OPTION_HELP: dict[str, dict[str, str]] = {
         "--repair": "re-check what setup installed, file by file, and repair it",
         "--gptk": "import GPTK from this .dmg, mounted volume or folder instead of looking in /Volumes and "
         "~/Downloads",
-        "--no-gptk": "set up without GPTK on purpose (setup then exits 0)",
+        "--no-gptk": "set up without GPTK on purpose (setup then exits 0); later runs keep this choice until "
+        "--gptk PATH or gptk import brings GPTK in",
         "--accept-gptk-license": GPTK_LICENSE,
-        "--no-homebrew": "set up without Homebrew, so without winetricks and the dependencies it installs",
+        "--no-homebrew": "set up without Homebrew, so without winetricks and the dependencies it installs; "
+        "later runs keep this choice",
+        "--with-homebrew": "use Homebrew and winetricks again after an earlier --no-homebrew",
         "--keep-toolchain": "keep the compiler that builds the test programs instead of deleting it",
         "--skip-selftest": "skip the D3D11, D3D12 and media self-tests",
         "--offline": "take the Wine runtime's and llvm-mingw's archives from the download cache or DIR "

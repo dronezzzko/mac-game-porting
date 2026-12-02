@@ -32,4 +32,8 @@ prints no JSON), nothing is set up yet: the user runs `cd '<gameport folder>' &&
 | any other | | [exit-codes.md](exit-codes.md). |
 
 Before handing `./setup` over, `gameport setup --dry-run` shows what it would do, and `gameport setup --check`
-exits 3 while work is pending and 0 when none is; neither changes anything.
+exits 3 while work is pending and 0 when none is; neither changes anything. Both read the opt-outs the user
+chose once from config.json, so after `--no-gptk` or `--no-homebrew` a plain `./setup` and `setup --check` keep
+that choice and report nothing pending for it (doctor: the `gptk` warning "you chose --no-gptk", the
+`homebrew` skip "not used (--no-homebrew)"). `./setup --with-homebrew` ends the Homebrew opt-out; importing an
+image ([gptk-import.md](gptk-import.md)) ends the GPTK one.

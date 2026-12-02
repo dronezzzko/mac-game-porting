@@ -144,7 +144,7 @@ def _formula(scope: Any, formula: str, opted_out: bool) -> dict[str, Any]:
             f"{formula} is not installed: gameport was set up with --no-homebrew, so `game deps` cannot add "
             "Windows dependencies"
         )
-        step = f"Run ./setup without --no-homebrew to install {formula}."
+        step = f"Run ./setup --with-homebrew to install {formula}; a plain ./setup keeps --no-homebrew."
         return make_check(
             formula, "warn", source=brew.CORE_TAP, name="HOMEBREW_FAILED", message=message, next_step=step
         )

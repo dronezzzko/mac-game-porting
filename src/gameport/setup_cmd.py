@@ -2,7 +2,8 @@
 runs the same way without --stage1): root, stage-0 records, brew-tools, runtime, helpers, gptk, warm-up,
 selftest and default, each a journaled step under the global lock, then a doctor summary.
 
-Exit status: 0 when everything is done (also with --no-gptk, which config.json records); NEEDS_GPTK_IMAGE
+Exit status: 0 when everything is done (also with --no-gptk, which config.json records for later runs, as it
+records --no-homebrew; Stage1 reads both back); NEEDS_GPTK_IMAGE
 (13) when only the GPTK image is missing, after every other step finished; SELFTEST_FAILED (85) when a
 self-test failed, the engine staying unproven and not the default. A --gptk PATH that names no GPTK image
 stops a real run before its first step with the code the gptk step would end with, such as 30 or 54.
@@ -91,9 +92,10 @@ def summary(ctx: Any, stage: Stage1, engines: EngineSteps, result: dict[str, Any
     }
 
 
-def absent(engines: EngineSteps, args: argparse.Namespace) -> bool:
+def absent(engines: EngineSteps) -> bool:
+    """No GPTK build, and no --no-gptk given now or recorded earlier (Stage1.no_gptk)."""
     status = engines.status_now() or {}
-    return not args.no_gptk and status.get("status") == setup_engines.ABSENT
+    return not engines.stage.no_gptk and status.get("status") == setup_engines.ABSENT
 
 
 def no_image(data: dict[str, Any]) -> GameportError:
@@ -109,13 +111,13 @@ def no_image(data: dict[str, Any]) -> GameportError:
     return GameportError(found.name, message, next_step=step, data={**found.data, **data})
 
 
-def _message(args: argparse.Namespace, data: dict[str, Any]) -> str:
+def _message(stage: Stage1, data: dict[str, Any]) -> str:
     default = data["default_engine"]
     if default is None:
         text = "gameport is set up, but no engine has passed its self-test yet, so new games have no default"
     else:
         text = f"gameport is set up: new games use {default}"
-    if args.no_gptk:
+    if stage.no_gptk:
         text += "; GPTK was left out (--no-gptk), so games use DXVK and vkd3d"
     return text + "."
 
@@ -134,7 +136,7 @@ def finish(ctx: Any, args: argparse.Namespace, stage: Stage1, engines: EngineSte
     data = summary(ctx, stage, engines, result)
     mode = result["mode"]
     if mode == "check":
-        if absent(engines, args):
+        if absent(engines):
             raise no_image(data)
         return {**data, "message": "Nothing to do: every setup step is done."}
     if mode == "dry_run":
@@ -153,9 +155,9 @@ def finish(ctx: Any, args: argparse.Namespace, stage: Stage1, engines: EngineSte
             next_step={"command": f"gameport selftest all --engine {failed[0]} --keep-bottle"},
             data=data,
         )
-    if absent(engines, args):
+    if absent(engines):
         raise no_image(data)
-    return {**data, "message": _message(args, data)}
+    return {**data, "message": _message(stage, data)}
 
 
 def run(ctx: Any, args: argparse.Namespace) -> dict[str, Any]:

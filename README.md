@@ -47,7 +47,7 @@ To install Claude Code, follow its install page: https://code.claude.com/docs/en
    ```
 
    It shows its plan, then asks only for what only you can give (next section). Running it again is safe: every
-   finished step is skipped.
+   finished step is skipped, and a `--no-homebrew` or `--no-gptk` you gave once still holds.
 4. **Start Claude Code at the root of this folder** and run the porting skill with the game's folder or
    installer. Type `/gameport ` and drag the folder from Finder into the window, or type the path:
 
@@ -151,7 +151,8 @@ marked provisional. After you import GPTK later, nothing switches by itself: set
 `bin/gameport gptk import` list each game still on DXVK or vkd3d with the one recorded, reversible change that
 moves it, `bin/gameport game set <id> engine=default`, which you follow with a test launch. A game on the GPTK
 engine is no longer provisional: doctor stops listing it, and keeping that change clears the mark in its
-recipe. `./setup -- --no-gptk` records that you want no GPTK and exits 0.
+recipe. `./setup -- --no-gptk` records that you want no GPTK and exits 0; later runs of `./setup` keep that
+choice until you import an image with `./setup -- --gptk <dmg>` or `bin/gameport gptk import <dmg>`.
 
 ## Setup options
 
@@ -168,7 +169,8 @@ already had is left as it is (plat-09, build-125).
 | `--check` | exit 3 if any step would run, 13 if only the GPTK import is left and no image is there, 0 if none would |
 | `--non-interactive` | never prompt: an answer only you can give ends the run with its own code |
 | `--agree-rosetta-license` | accept Apple's software licence agreement for Rosetta without the prompt (type it yourself); Apple lists its licence agreements at https://www.apple.com/legal/sla/ (build-145) |
-| `--no-homebrew` | set up without Homebrew, so without winetricks and its Windows dependencies |
+| `--no-homebrew` | set up without Homebrew, so without winetricks and its Windows dependencies; config.json records it, so later runs keep this choice |
+| `--with-homebrew` | use Homebrew and winetricks again after an earlier `--no-homebrew` |
 | `--uninstall` | remove what gameport installed (runs `bin/gameport uninstall`; see [Uninstall](#uninstall)) |
 | `-- OPTIONS` | pass the options after `--` to stage 1 (or to the uninstaller) |
 
@@ -177,7 +179,7 @@ Stage-1 options go after `--`; `./setup` refuses any other option before it (exi
 | Stage-1 option | What it does |
 |---|---|
 | `--gptk PATH` | import GPTK from this `.dmg`, mounted volume or folder instead of looking in `/Volumes` and `~/Downloads`; a folder must hold `redist/lib` and, for a build gameport knows, Apple's three notices. A PATH that names no GPTK image stops stage 1 before its first step, with [30](#exit-30) when nothing is there or [54](#exit-54) when it is not a GPTK image; stage 0 may first install the Command Line Tools, Rosetta or Homebrew. `--dry-run` and `--check` say so once they reach stage 1 |
-| `--no-gptk` | set up without GPTK on purpose (exit 0) |
+| `--no-gptk` | set up without GPTK on purpose (exit 0); config.json records it, so later runs keep this choice until `--gptk PATH` or `bin/gameport gptk import` imports an image |
 | `--accept-gptk-license` | accept Apple's GPTK licence without the prompt (type it yourself, after reading it: the flag only names the file that holds the text) |
 | `--keep-toolchain` | keep the compiler used for the test programs instead of deleting it after the build |
 | `--skip-selftest` | skip the D3D11, D3D12 and media self-tests; on a first setup no engine is then proven, so new games get no default engine and a port needs `--engine <id>` until `./setup` runs again without it |

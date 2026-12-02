@@ -351,6 +351,7 @@ class HostChecksTest(DoctorCase):
         self.assertEqual(
             (found["winetricks"]["status"], found["winetricks"]["name"]), ("warn", "HOMEBREW_FAILED")
         )
+        self.assertIn("./setup --with-homebrew", json.dumps(found["winetricks"]["next_step"]))
 
     def test_a_macos_upgrade_that_removed_rosetta(self) -> None:
         state = self.state()

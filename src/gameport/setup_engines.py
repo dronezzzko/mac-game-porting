@@ -101,7 +101,7 @@ class EngineSteps:
         else:
             gids = self.builds()
             if not gids:
-                if self.args.no_gptk:
+                if self.stage.no_gptk:
                     return self.recorded_status() == {"status": OPTED_OUT}
                 return not gptk_find.find_images(self.ctx.home) and self.recorded_status() == {
                     "status": ABSENT
@@ -157,7 +157,7 @@ class EngineSteps:
             gid = str(importer.gid) if importer.already_imported() else self._import(self.args.gptk)
         elif gids and not damaged:
             gid = gids[-1]
-        elif self.args.no_gptk and not gids:
+        elif self.stage.no_gptk and not gids:
             self.status = {"status": OPTED_OUT}
             return
         elif gptk_find.find_images(self.ctx.home):
@@ -199,7 +199,7 @@ class EngineSteps:
             return f"record GPTK {gids[-1]} as imported" + (
                 ", re-checked file by file" if self.args.repair else ""
             )
-        if self.args.no_gptk:
+        if self.stage.no_gptk:
             return "record that gameport is set up without GPTK (--no-gptk)"
         images: list[Any] = []
         if not safely(lambda: images.extend(gptk_find.find_images(self.ctx.home)) is None):

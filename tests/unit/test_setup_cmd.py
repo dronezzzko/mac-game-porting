@@ -189,8 +189,8 @@ class NoImageTest(SetupCase):
         self.assertIn("--no-gptk", env["message"])
         self.assertTrue(self.state().config()["no_gptk"])
         self.assertEqual(self.state().manifest().find("gptk")["status"], "opted-out")
-        self.add_image()
-        code, env = self.setup("--accept-gptk-license")
+        dmg = self.add_image()
+        code, env = self.setup("--accept-gptk-license", "--gptk", dmg)
         self.assertEqual(code, 0, env)
         state = self.state()
         self.assertEqual(state.manifest().find("gptk")["status"], "imported")
@@ -276,7 +276,7 @@ class IdempotenceTest(SetupCase):
         self.setup("--no-gptk")
         self.assertEqual(self.setup("--check", "--no-gptk")[0], 0)
         code, env = self.setup("--check")
-        self.assertEqual(code, 3, "without --no-gptk the gptk step is pending again")
+        self.assertEqual(code, 0, "config.json's --no-gptk holds without the flag")
 
 
 class OutcomeTest(SetupCase):
@@ -460,6 +460,66 @@ class StageZeroTest(SetupCase):
         self.assertEqual((entry["owned"], entry["preexisting"], entry["pinned"]), (False, True, False))
         self.assertEqual(self.state().manifest().find("homebrew")["owned"], False)
         self.assertFalse([a for a in self.commands() if a[:2] == [brew.BREW, "install"]])
+
+
+class OptOutTest(SetupCase):
+    """DOC-01: --no-gptk and --no-homebrew are recorded in config.json and hold for every later run, so a
+    plain rerun after either is a no-op. --gptk PATH or a GPTK import ends the first, --with-homebrew the
+    second."""
+
+    def test_the_gptk_opt_out_holds_until_an_image_is_imported(self) -> None:
+        self.assertEqual(self.setup("--no-gptk")[0], 0)
+        self.assertEqual(self.setup("--check")[0], 0)
+        manifest, tree = self.manifest_bytes(), self.stable_tree()
+        dmg = self.add_image()
+        code, env = self.setup()
+        self.assertEqual(code, 0, env)
+        self.assertEqual(set(self.statuses(env).values()), {"skipped"}, "a plain rerun is a no-op")
+        self.assertEqual((self.manifest_bytes(), self.stable_tree()), (manifest, tree))
+        self.assertIn("--no-gptk", env["message"])
+        self.assertTrue(self.state().config()["no_gptk"])
+        code, env = self.setup("--accept-gptk-license", "--gptk", dmg)
+        self.assertEqual(code, 0, env)
+        self.assertEqual(env["data"]["gptk"], {"status": "imported", "build": GID})
+        self.assertFalse(self.state().config()["no_gptk"], "the import ends the opt-out")
+        self.assertEqual(self.setup("--check")[0], 0)
+
+    def test_a_gptk_import_ends_the_opt_out(self) -> None:
+        self.assertEqual(self.setup("--no-gptk")[0], 0)
+        dmg = self.add_image()
+        code, env = self.run_cli("gptk", "import", "--accept-gptk-license", "--", dmg)
+        self.assertEqual(code, 0, env)
+        self.assertFalse(self.state().config()["no_gptk"])
+
+    def test_a_failed_import_keeps_the_opt_out(self) -> None:
+        self.assertEqual(self.setup("--no-gptk")[0], 0)
+        dmg = self.add_image()
+        code, env = self.setup("--gptk", dmg)
+        self.assertEqual((code, env["name"]), (14, "NEEDS_GPTK_LICENSE"), env)
+        self.assertTrue(self.state().config()["no_gptk"])
+        self.assertEqual(self.setup("--check")[0], 0)
+
+    def test_the_homebrew_opt_out_holds_until_with_homebrew(self) -> None:
+        code, env = self.setup("--no-homebrew", "--no-gptk")
+        self.assertEqual(code, 0, env)
+        self.assertNotIn("brew-tools", self.statuses(env))
+        self.assertEqual(self.setup("--check")[0], 0)
+        hosts = len(self.hosts)
+        code, env = self.setup()
+        self.assertEqual(code, 0, env)
+        self.assertNotIn("brew-tools", self.statuses(env))
+        self.assertTrue(self.state().config()["no_homebrew"])
+        self.assertIsNone(self.state().manifest().find("brew:winetricks"))
+        self.assertFalse([a for a in self.commands(hosts) if a[0] == brew.BREW], "Homebrew stays unused")
+        code, env = self.setup("--with-homebrew")
+        self.assertEqual((code, self.statuses(env)["brew-tools"]), (0, "done"), env)
+        self.assertFalse(self.state().config()["no_homebrew"])
+        self.assertEqual(self.state().manifest().find("brew:winetricks")["owned"], True)
+        self.assertEqual(self.setup("--check")[0], 0)
+
+    def test_no_homebrew_and_with_homebrew_exclude_each_other(self) -> None:
+        code, env = self.setup("--no-homebrew", "--with-homebrew")
+        self.assertEqual((code, env["name"]), (2, "USAGE"))
 
 
 class DoctorAfterSetupTest(SetupCase):
