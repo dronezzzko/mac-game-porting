@@ -16,7 +16,8 @@
       "Bash(*game launcher * remove*)",
       "Bash(./setup*)",
       "Bash(*/setup)",
-      "Bash(*/setup *)"
+      "Bash(*/setup *)",
+      "Bash(*sh setup*)"
     ]
   }
 }

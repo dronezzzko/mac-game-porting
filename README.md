@@ -203,10 +203,10 @@ any command Claude tries in which `sudo` is followed by a space or ends the comm
 followed by a space. Its ask rules make Claude Code show you the exact command, even in auto mode (build-97),
 before it runs a licence flag (`--accept-gptk-license`, `--agree-rosetta-license`, `--accept-installer-eula`),
 `--confirm`, `--delete-games`, `--remove-brew-formulae`, `game launcher <id> remove`, or `./setup`
-(`Bash(./setup*)`, `Bash(*/setup)` and `Bash(*/setup *)`), on top of the skills asking you first. These rules
-match the command's text only, so they back up the skills' own rules and are no security boundary
-(claudecode-19, claudecode-20). The skills call this folder's `bin/gameport` with `--json --non-interactive`
-and branch on its exit codes.
+(`Bash(./setup*)`, `Bash(*/setup)`, `Bash(*/setup *)`, and `Bash(*sh setup*)` for `sh setup` or `bash setup`),
+on top of the skills asking you first. These rules match the command's text only, so they back up the skills'
+own rules and are no security boundary (claudecode-19, claudecode-20). The skills call this folder's
+`bin/gameport` with `--json --non-interactive` and branch on its exit codes.
 
 | Skill | Who can start it | Use it to |
 |---|---|---|

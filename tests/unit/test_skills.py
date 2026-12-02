@@ -45,6 +45,7 @@ ASK = [
     "Bash(./setup*)",
     "Bash(*/setup)",
     "Bash(*/setup *)",
+    "Bash(*sh setup*)",
 ]
 DENIED_SPELLINGS = (
     "sudo -v",
@@ -65,6 +66,14 @@ ASKED_SPELLINGS = (
     "sh ./setup --dry-run",
     "/opt/repo/setup",
     "/opt/repo/setup --repair",
+    "sh setup",
+    "bash setup --repair",
+    "cd x && /bin/sh setup",
+)
+CLI_SETUP_SPELLINGS = (
+    "bin/gameport setup",
+    "bin/gameport setup --check --json --non-interactive",
+    "cd x && /bin/sh bin/gameport setup --dry-run",
 )
 RULE_SEPARATORS = re.compile(r"&&|\|\||\|&|;|\||&|\n")
 LICENCE_AND_DESTRUCTIVE_FLAGS = (
@@ -184,6 +193,9 @@ class CheckerTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertTrue(any(rule_matches(rule, command) for rule in self.ask), command)
                 self.assertFalse(any(rule_matches(rule, command) for rule in self.deny), command)
+        for command in CLI_SETUP_SPELLINGS:
+            with self.subTest(command=command):
+                self.assertFalse(rule_matches("Bash(*sh setup*)", command), "the CLI's setup is not ./setup")
 
     def test_no_skill_pre_approves_what_a_deny_or_ask_rule_covers(self) -> None:
         """Deny and ask beat allow (build-97), so an allowed-tools entry a rule covers would be dead or prompt

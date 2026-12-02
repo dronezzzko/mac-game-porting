@@ -16,10 +16,11 @@
 >   (non-destructive, every change reversible and asked first). `gameport-setup` and `gameport-update` are user-only
 >   (`disable-model-invocation: true`) because they can run destructive operations (uninstall, removing old versions)
 >   when the user asks, with the CLI's confirmations.
-> - **O4 `.claude/settings.json`:** deny rules only for `Bash(sudo *)`, `Bash(*xattr -d*)`, `Bash(*xattr -c*)` and
+> - **O4 `.claude/settings.json`:** deny rules only for `Bash(*sudo *)`, `Bash(*sudo)`, `Bash(*xattr *)` and
 >   `Bash(*spctl *)`. No deny rules on uninstall/delete/remove or licence flags: the CLI's confirmations are the guard, and
 >   such rules would block the user-requested Tier B uninstall test. Amended after the wave B review: ask rules (not deny)
->   on the licence flags and destructive confirmations, so Claude Code always shows the user the exact command (D-18).
+>   on the licence flags and destructive confirmations, and on `./setup` in the spellings D-18 lists, so Claude Code
+>   always shows the user the exact command (D-18, SPEC R-SKILL-13).
 > - **O5 Steam (resolves the judge's Steam risk):** on the 4.8.3 + 4.0b3 engine with `nvapi64` disabled for
 >   `steamwebhelper.exe`, `SteamSetup.exe /S` installed in 3 s; the client self-updated, the first `steam.exe` exited 42 and
 >   relaunched, and a visible window "Sign in to Steam" (class `SDL_app`, image `steamwebhelper.exe`) appeared about 5 min
