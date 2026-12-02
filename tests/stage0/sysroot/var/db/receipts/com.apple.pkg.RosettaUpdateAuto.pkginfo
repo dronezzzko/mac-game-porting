@@ -1,0 +1,5 @@
+package-id: com.apple.pkg.RosettaUpdateAuto
+version: 1.0.0.0.1793430928
+volume: /
+location: /
+install-time: 1794675627

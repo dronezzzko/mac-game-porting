@@ -1,0 +1,15 @@
+#!/bin/sh
+# Fake brew: --version prints spike-09's "Homebrew 7.0.14" unless FAKE_BREW_BROKEN is set. The log shows the
+# three HOMEBREW_NO_* values gameport sets as env=111.
+# shellcheck source=SCRIPTDIR/../../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log brew "$@" "env=${HOMEBREW_NO_AUTO_UPDATE-}${HOMEBREW_NO_INSTALL_UPGRADE-}${HOMEBREW_NO_ANALYTICS-}"
+case $* in
+--version)
+  if [ -n "${FAKE_BREW_BROKEN:-}" ]; then
+    exit 1
+  fi
+  printf 'Homebrew 7.0.14\n'
+  ;;
+*) fake_unexpected brew "$@" ;;
+esac

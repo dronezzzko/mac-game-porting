@@ -1,0 +1,42 @@
+# gameport diagnose fixture for the signature proxy-dll-native.
+# A game-folder d3d11.dll loaded native on the d3dmetal backend: +loaddll's 'Loaded %s at %p: native' (perf-28, compat-19).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": true,
+  "first_s": 75.0,
+  "title": "Demo Game",
+  "class": "UnityWndClass",
+  "image": "C:\\Games\\Demo Game\\Demo Game.exe",
+  "own": true
+ },
+ "proof": {
+  "pids": [
+   70001
+  ],
+  "d3dmetal_images": [
+   "/root/engines/e/wine/lib/external/D3DMetal.framework/Versions/A/D3DMetal"
+  ],
+  "adapter": "AMD Compatibility Mode",
+  "vendor_id": "0x1002",
+  "signals": 2,
+  "proven": true
+ },
+ "exit": null
+}
+== wine.log ==
+1234.567:0024:0028:trace:loaddll:build_module Loaded L"C:\\Games\\Demo Game\\d3d11.dll" at 0000000180000000: native

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Fake arch -x86_64 PROGRAM: runs only when the system root holds the Rosetta runtime (and FAKE_ARCH_FAILS is
+# unset); otherwise prints plat-18's "Bad CPU type in executable" and exits 1.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log arch "$@"
+if [ "$#" -ne 2 ] || [ "$1" != -x86_64 ]; then
+  fake_unexpected arch "$@"
+fi
+if [ -f "$GAMEPORT_TEST_SYSROOT/Library/Apple/usr/libexec/oah/libRosettaRuntime" ] && [ -z "${FAKE_ARCH_FAILS:-}" ]; then
+  exit 0
+fi
+printf 'arch: posix_spawnp: %s: Bad CPU type in executable\n' "${2#"$GAMEPORT_TEST_SYSROOT"}" >&2
+exit 1

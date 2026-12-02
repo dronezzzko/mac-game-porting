@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "about": "Engine knowledge for gameport inspect (DESIGN 8.1, 8.2, 8.3). An engine is found when one of its `steamdb` rule keys (data/rules/steamdb-rules.ini) matched, one of its `files` regexes matched a path (case-insensitive, relative to the game folder, / separators), a file matching `pack_files` starts with its magic, or one of its `embedded` checks holds for a candidate executable. `variants` refine the engine (the first that matches wins). `version` reads a version-resource field from the named file (FileVersion of the engine DLL; unity-28). `layout` rules give the main-executable ranking its engine-layout signal (DESIGN 8.2). `never_disable` lists DLLs that settings must never disable for the engine. A SteamDB Engine key not listed here is still reported, named after the key. `deduce` is SteamDB's second pass over Evidence hits (tests/FileDetector.php TryDeduceEngine @243cf74192, MIT; compat-10, compat-14): the first rule that holds names the engine.",
+  "engines": [
+    {
+      "id": "unity",
+      "name": "Unity",
+      "steamdb": ["Engine.Unity"],
+      "variants": [
+        {"name": "IL2CPP", "steamdb": ["SDK.UnityIL2CPP"], "files": ["(?:^|/)GameAssembly\\.dll$"], "source": "compat-15"},
+        {"name": "Mono", "steamdb": ["SDK.Mono"], "source": "compat-15"},
+        {"name": "CoreCLR", "steamdb": ["SDK.dotnet"], "source": "compat-15"}
+      ],
+      "version": {"file": "UnityPlayer.dll", "field": "FileVersion", "source": "unity-28"},
+      "layout": [{"kind": "data_sibling", "suffix": "_Data", "source": "compat-15"}],
+      "never_disable": ["d3d12"],
+      "notes": ["Unity players delay-load d3d12.dll at startup, so settings never disable d3d12 for them (unity-53)."],
+      "source": "compat-14, compat-15"
+    },
+    {
+      "id": "unreal",
+      "name": "Unreal Engine",
+      "steamdb": ["Engine.Unreal"],
+      "files": ["(?:^|/)[^/]+/Binaries/Win64/[^/]+-Win64-Shipping\\.exe$"],
+      "layout": [{"kind": "path", "pattern": "(?:^|/)[^/]+/Binaries/Win64/[^/]+-Win64-Shipping\\.exe$", "source": "compat-16"}],
+      "notes": ["The executable in the game root is often a small bootstrap; the game itself is under Binaries/Win64 (compat-16)."],
+      "source": "compat-14, compat-16"
+    },
+    {
+      "id": "godot",
+      "name": "Godot",
+      "steamdb": ["Engine.Godot"],
+      "pack_files": [{"pattern": "\\.pck$", "magic": "GDPC"}],
+      "embedded": [
+        {"kind": "pe_section", "name": "pck", "magic": "GDPC"},
+        {"kind": "file_tail", "magic": "GDPC"}
+      ],
+      "layout": [{"kind": "pack_sibling", "extension": ".pck", "source": "compat-14"}],
+      "source": "compat-14; godotengine/godot 4.3-stable core/io/file_access_pack.cpp (the pack magic at the start of a .pck, in a PE section named pck, or in the last 4 bytes of the executable) and platform/windows/os_windows.cpp"
+    },
+    {"id": "source", "name": "Source", "steamdb": ["Engine.Source"], "source": "compat-14"},
+    {"id": "source2", "name": "Source 2", "steamdb": ["Engine.Source2"], "source": "compat-14"},
+    {"id": "gamemaker", "name": "GameMaker", "steamdb": ["Engine.GameMaker"], "source": "compat-14"},
+    {"id": "rpgmaker", "name": "RPG Maker", "steamdb": ["Engine.RPGMaker"], "source": "compat-14"},
+    {"id": "cryengine", "name": "CryEngine", "steamdb": ["Engine.CryEngine"], "source": "compat-14"},
+    {"id": "idtech", "name": "id Tech", "steamdb": ["Engine.idTech"], "source": "compat-14"},
+    {"id": "re-engine", "name": "RE Engine", "steamdb": ["Engine.RE_Engine"], "source": "compat-14"}
+  ],
+  "deduce": [
+    {"all": ["Evidence.ARC", "Evidence.TAB"], "engine": "Engine.ApexEngine"},
+    {"all": ["Evidence.RPF", "Evidence.METADATA_DAT"], "engine": "Engine.RAGE"},
+    {"all": ["Evidence.HDLL"], "none": ["Engine.Lime_OR_OpenFL"], "engine": "Engine.Heaps"},
+    {"all": ["Emulator.DOSBOX", "Evidence.Build"], "engine": "Engine.Build"},
+    {"all": ["Emulator.DOSBOX"], "any": [["Evidence.VSWAP"], ["Evidence.CFG", "Evidence.WAD"]], "engine": "Engine.idTech"},
+    {"all": ["Evidence.U"], "none": ["Emulator.DOSBOX"], "engine": "Engine.Unreal"},
+    {"all": ["Evidence.BIF", "Evidence.TLK"], "any": [["Evidence.RIM"], ["Evidence.TGA"]], "engine": "Engine.Aurora"},
+    {"all": ["Evidence.BIF", "Evidence.TLK"], "engine": "Engine.Infinity"},
+    {"at_least": {"count": 2, "of": ["Evidence.OPTIONS_INI", "Evidence.DATA_WIN", "Evidence.SND_OGG"]}, "engine": "Engine.GameMaker"},
+    {"all": ["Evidence.SIERRA_EXE", "Evidence.SCR"], "engine": "Engine.SCI"},
+    {"all": ["Evidence.PCK"], "check": "godot_pairs", "engine": "Engine.Godot"},
+    {"all": ["Evidence.PK3"], "engine": "Engine.idTech"}
+  ]
+}

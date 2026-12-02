@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature steam-required.
+# A Steam API marker without a GOG info file, and an exit after 4 s (compat-33, unity-31).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:steam-api"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 0,
+  "after_s": 4.0
+ }
+}
+== wine.log ==
+

@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature missing-dll.
+# A missing VC++ runtime: the loader.c format string 'Library %s (which is needed by %s) not found' (judge-11).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 1,
+  "after_s": 1.5
+ }
+}
+== wine.log ==
+0024:err:module:import_dll Library VCRUNTIME140.dll (which is needed by L"C:\\Games\\Demo Game\\Demo Game.exe") not found

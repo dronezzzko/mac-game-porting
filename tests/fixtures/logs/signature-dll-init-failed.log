@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature dll-init-failed.
+# Apple's DLLs failed to start; only the status code c0000142 is matched (rt-03, rt-38).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 1,
+  "after_s": 2.0
+ }
+}
+== wine.log ==
+0024:err:module:loader_init "d3d11.dll" failed to initialize, status c0000142

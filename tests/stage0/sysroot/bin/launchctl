@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fake launchctl managername: prints FAKE_SESSION (default Aqua, rel-15).
+# shellcheck source=SCRIPTDIR/../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log launchctl "$@"
+case $* in
+managername) printf '%s\n' "${FAKE_SESSION:-Aqua}" ;;
+*) fake_unexpected launchctl "$@" ;;
+esac

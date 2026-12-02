@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature gptk-dlopen.
+# libd3dshared could not load D3DMetal: the assertion from #163 (rt-21).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 134,
+  "after_s": 2.5
+ }
+}
+== wine.log ==
+Assertion failed: (GFXTHandle && "Failed to dlopen D3DMetal")

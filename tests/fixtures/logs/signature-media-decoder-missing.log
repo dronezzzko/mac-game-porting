@@ -1,0 +1,45 @@
+# gameport diagnose fixture for the signature media-decoder-missing.
+# Parsers chosen, but no H.264 or AAC decoder: the measured decode chain without its decoder lines (spike-122 to spike-124, unity-41).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": true,
+  "first_s": 75.0,
+  "title": "Demo Game",
+  "class": "UnityWndClass",
+  "image": "C:\\Games\\Demo Game\\Demo Game.exe",
+  "own": true
+ },
+ "proof": {
+  "pids": [
+   70001
+  ],
+  "d3dmetal_images": [
+   "/root/engines/e/wine/lib/external/D3DMetal.framework/Versions/A/D3DMetal"
+  ],
+  "adapter": "AMD Compatibility Mode",
+  "vendor_id": "0x1002",
+  "signals": 2,
+  "proven": true
+ },
+ "exit": null
+}
+== gst.log ==
+0:00:00.020952041 69779 0x600000a78fc0 INFO                    WINE wg_parser.c:552:autoplug_select_cb: Using "QuickTime demuxer".
+0:00:00.020952041 69779 0x600000a78fc0 INFO                    WINE wg_parser.c:552:autoplug_select_cb: Using "H.264 parser".
+0:00:00.020952041 69779 0x600000a78fc0 INFO                    WINE wg_parser.c:552:autoplug_select_cb: Using "AAC audio stream parser".
+0:00:00.102726291 69779 0x600000a42580 WARN                    WINE wg_parser.c:729:sink_event_cb: Ignoring "stream-start" event.

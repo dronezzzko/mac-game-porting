@@ -1,0 +1,17 @@
+#!/bin/sh
+# Fake softwareupdate --install-rosetta --agree-to-license (plat-17): needs root (the fake sudo); exits
+# FAKE_SOFTWAREUPDATE_RC (default 0) and on success installs the fake Rosetta, unless FAKE_SOFTWAREUPDATE_NOOP=1.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log softwareupdate "$@"
+if [ "$*" != "--install-rosetta --agree-to-license" ]; then
+  fake_unexpected softwareupdate "$@"
+fi
+if [ "${FAKE_AS_ROOT:-}" != 1 ]; then
+  exit 1
+fi
+rc=${FAKE_SOFTWAREUPDATE_RC:-0}
+if [ "$rc" -eq 0 ] && [ -z "${FAKE_SOFTWAREUPDATE_NOOP:-}" ]; then
+  fake_install_rosetta
+fi
+exit "$rc"

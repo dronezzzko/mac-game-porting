@@ -1,0 +1,65 @@
+# Tier A checks (DESIGN.md §14.4); dormant while the repository is local-only. Actions are pinned by commit.
+name: verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned Linux ShellCheck, shfmt and ruff
+        run: /bin/sh tools/fetch-dev-tools.sh shellcheck shfmt ruff
+      - name: lint
+        env:
+          GAMEPORT_PYTHON: /usr/bin/python3
+        run: /bin/sh tools/verify.sh lint
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            advisory: false
+          - runner: macos-26
+            advisory: false
+          - runner: xcode-27
+            advisory: true
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.advisory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the llvm-mingw download (keyed by the pins in tools/fetch-dev-tools.sh)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/dl
+          key: devtools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/fetch-dev-tools.sh') }}
+      - name: Fetch the pinned llvm-mingw
+        run: /bin/sh tools/fetch-dev-tools.sh llvm-mingw
+      - name: unit (Command Line Tools python3)
+        run: /bin/sh tools/verify.sh unit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: toolcache
+        with:
+          python-version: "3.14"
+          update-environment: false
+      - name: unit (toolcache Python 3.14)
+        env:
+          GAMEPORT_PYTHON: ${{ steps.toolcache.outputs.python-path }}
+        run: /bin/sh tools/verify.sh unit
+      - name: stage0
+        run: /bin/sh tools/verify.sh stage0
+      - name: skills, docs and scans
+        run: /bin/sh tools/verify.sh skills docs scans
+      - name: testprogs and launcher (compile check)
+        run: /bin/sh tools/verify.sh testprogs

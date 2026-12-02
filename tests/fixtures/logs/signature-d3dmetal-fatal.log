@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature d3dmetal-fatal.
+# A fatal D3DMetal error: its '[D3DMetal:FATAL' log prefix (perf-31).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 134,
+  "after_s": 9.0
+ }
+}
+== wine.log ==
+[D3DMetal:FATAL] the device was lost

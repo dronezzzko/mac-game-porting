@@ -1,0 +1,900 @@
+#!/bin/sh
+# gameport stage 0 (docs/research/DESIGN.md 5.5): host checks, the plan, administrator rights, Apple's Command
+# Line Tools dialog, Rosetta 2 and Homebrew, then the hand-off to `bin/gameport setup --stage1`.
+# POSIX sh using base-OS tools only, each called by its absolute path, so nothing on PATH can stand in for one.
+# With GAMEPORT_TEST=1, GAMEPORT_TEST_SYSROOT prefixes every absolute tool path (the test seam, DESIGN.md 2.2);
+# otherwise that variable is ignored.
+set -eu
+unset CDPATH
+
+# The stage-0 subset of data/exit-codes.json; tests/unit/test_system.py checks that the two agree.
+EX_USAGE=2
+EX_PENDING=3
+EX_NEEDS_ADMIN_PASSWORD=10
+EX_NEEDS_CLT_DIALOG=11
+EX_NEEDS_ROSETTA_LICENSE=12
+EX_NEEDS_GUI_SESSION=26
+EX_HOST_UNSUPPORTED=40
+EX_ROSETTA_UNAVAILABLE=41
+EX_CLT_UNAVAILABLE=42
+EX_HOMEBREW_FAILED=43
+EX_DISK_SPACE=44
+EX_NOT_ADMIN_ACCOUNT=46
+EX_NETWORK=50
+EX_CHECKSUM_MISMATCH=51
+EX_SIGNATURE_INVALID=52
+EX_INTERRUPTED=130
+
+MIN_MACOS_MAJOR=15
+GAMES_ONLY_MAJOR=28
+CLT_POLL_SECONDS=10
+CLT_POLL_LIMIT=180
+NOT_ADMIN_RC=67
+CURL_WRITE_ERROR_RC=23
+INSTALL_ROOM_KIB=1048576
+KEPT_DIR=Library/Caches
+KEPT_NAME=gameport-stage0-installed
+
+S=
+if [ "${GAMEPORT_TEST:-}" = 1 ]; then
+  S=${GAMEPORT_TEST_SYSROOT:-}
+fi
+ARCH=$S/usr/bin/arch
+CURL=$S/usr/bin/curl
+DF=$S/bin/df
+DSEDITGROUP=$S/usr/sbin/dseditgroup
+GAME_TEST_TOOL=$S/usr/bin/game-test-tool
+GETCONF=$S/usr/bin/getconf
+ID=$S/usr/bin/id
+INSTALLER=$S/usr/sbin/installer
+LAUNCHCTL=$S/bin/launchctl
+MKDIR=$S/bin/mkdir
+MKTEMP=$S/usr/bin/mktemp
+MV=$S/bin/mv
+PKGUTIL=$S/usr/sbin/pkgutil
+PLUTIL=$S/usr/bin/plutil
+READLINK=$S/usr/bin/readlink
+RM=$S/bin/rm
+SH=$S/bin/sh
+SHASUM=$S/usr/bin/shasum
+SLEEP=$S/bin/sleep
+SOFTWAREUPDATE=$S/usr/sbin/softwareupdate
+SPCTL=$S/usr/sbin/spctl
+SUDO=$S/usr/bin/sudo
+SW_VERS=$S/usr/bin/sw_vers
+TRUE=$S/usr/bin/true
+UNAME=$S/usr/bin/uname
+WC=$S/usr/bin/wc
+XCODE_SELECT=$S/usr/bin/xcode-select
+BREW=$S/opt/homebrew/bin/brew
+TRANSLATOR_RUNTIME=$S/Library/Apple/usr/libexec/oah/libRosettaRuntime
+TRANSLATOR_RECEIPT=com.apple.pkg.RosettaUpdateAuto
+# softwareupdate's own Rosetta prompt, which --agree-to-license skips, points at this list of Apple's licences.
+APPLE_TERMS="Apple lists its licence agreements at https://www.apple.com/legal/sla/" # build-145
+
+NL='
+'
+
+case $0 in
+*/*) here=${0%/*} ;;
+*) here=. ;;
+esac
+repo=$(cd -P "$here" && pwd -P)
+
+usage() {
+  printf '%s\n' \
+    "usage: ./setup [--dry-run | --check] [--non-interactive] [--agree-rosetta-license]" \
+    "               [--no-homebrew | --with-homebrew] [--uninstall] [-- OPTIONS]" \
+    "" \
+    "Sets this Mac up for gameport: Apple's Command Line Tools (through Apple's own dialog), Rosetta 2 (after" \
+    "you accept Apple's licence) and Homebrew (adopted when present), then runs bin/gameport setup --stage1." \
+    "" \
+    "  --dry-run                show the plan (stage 0, then stage 1) and change nothing" \
+    "  --check                  exit 3 if any step would run, 0 if none would, 13 if only the GPTK image is missing" \
+    "  --non-interactive        never prompt: an answer only you can give ends the run with its own exit code" \
+    "  --agree-rosetta-license  accept Apple's software licence agreement for Rosetta without the prompt (type it" \
+    "                           yourself); $APPLE_TERMS" \
+    "  --no-homebrew            set up without Homebrew (no winetricks); later runs keep this choice" \
+    "  --with-homebrew          use Homebrew and winetricks again after an earlier --no-homebrew" \
+    "  --uninstall              remove what gameport installed (runs bin/gameport uninstall)" \
+    "  -- OPTIONS               pass OPTIONS to stage 1 (or to the uninstaller), for example:" \
+    "                           ./setup -- --gptk ~/Downloads/Evaluation_environment_for_Windows_games.dmg"
+}
+
+info() {
+  printf '%s\n' "$*" >&2
+}
+
+warn() {
+  printf 'warning: %s\n' "$*" >&2
+}
+
+indent() {
+  printf '%s\n' "$1" | while IFS= read -r indent_line; do
+    printf '  %s\n' "$indent_line" >&2
+  done
+}
+
+# die CODE MESSAGE NEXT_STEP [EVIDENCE ...]: what failed, the evidence, one next step and the docs anchor.
+die() {
+  die_code=$1
+  printf 'gameport setup: %s\n' "$2" >&2
+  die_next=$3
+  shift 3
+  die_evidence=0
+  for die_item in "$@"; do
+    if [ -n "$die_item" ]; then
+      if [ "$die_evidence" = 0 ]; then
+        printf 'evidence:\n' >&2
+        die_evidence=1
+      fi
+      indent "$die_item"
+    fi
+  done
+  printf 'next step: %s\n' "$die_next" >&2
+  printf 'docs: README.md#exit-%s\n' "$die_code" >&2
+  exit "$die_code"
+}
+
+usage_error() {
+  die "$EX_USAGE" "$1" "Run ./setup --help for the options; stage-1 options go after --, for example ./setup -- --gptk PATH."
+}
+
+work=
+cleanup() {
+  if [ -n "$work" ]; then
+    "$RM" -rf "$work"
+    work=
+  fi
+}
+
+on_interrupt() {
+  trap - INT
+  cleanup
+  printf '\n' >&2
+  die "$EX_INTERRUPTED" "interrupted (Ctrl-C)" "Run ./setup again; it continues where it stopped."
+}
+
+on_terminate() {
+  trap - TERM
+  cleanup
+  kill -s TERM "$$"
+}
+
+# note_installed TOKEN: stage 1 learns what this run installed from GAMEPORT_STAGE0_INSTALLED, and also from
+# ~/Library/Caches/gameport-stage0-installed, which it deletes once recorded, so a run that stops first (a failed
+# download, an unsuitable root) does not lose a record such as Rosetta's licence acceptance.
+note_installed() {
+  installed="$installed $1"
+  if [ -z "${HOME:-}" ] || ! { "$MKDIR" -p "$HOME/$KEPT_DIR" && printf '%s\n' "$1" >>"$HOME/$KEPT_DIR/$KEPT_NAME"; } 2>/dev/null; then
+    warn "could not note in ~/$KEPT_DIR/$KEPT_NAME that this run installed $1; if setup stops before stage 1 records it, gameport's records will not show it"
+  fi
+}
+
+brew_run() {
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_ANALYTICS=1 "$BREW" "$@"
+}
+
+host_checks() {
+  machine=$("$UNAME" -m 2>/dev/null) || machine=
+  if [ "$machine" != arm64 ]; then
+    die "$EX_HOST_UNSUPPORTED" "this Mac reports the CPU type '${machine:-unknown}'; gameport needs Apple silicon (arm64)" \
+      "Run ./setup on a Mac with Apple silicon, from a Terminal that does not run under Rosetta."
+  fi
+  macos=$("$SW_VERS" --productVersion 2>/dev/null) || macos=
+  build=$("$SW_VERS" --buildVersion 2>/dev/null) || build=
+  major=${macos%%.*}
+  case $major in
+  '' | *[!0-9]*)
+    die "$EX_HOST_UNSUPPORTED" "could not read the macOS version (sw_vers printed '$macos')" \
+      "Run ./setup on macOS 15 or later."
+    ;;
+  esac
+  if [ "$major" -lt "$MIN_MACOS_MAJOR" ]; then
+    die "$EX_HOST_UNSUPPORTED" "macOS $macos is too old; gameport needs macOS $MIN_MACOS_MAJOR or later" \
+      "Update macOS to $MIN_MACOS_MAJOR or later, then run ./setup again."
+  fi
+  uid=$("$ID" -u 2>/dev/null) || uid=
+  if [ "$uid" = 0 ]; then
+    die "$EX_HOST_UNSUPPORTED" "./setup must not run as root or under sudo; it asks for your password itself when a step needs it" \
+      "Run ./setup as your own user, without sudo."
+  fi
+  if [ "$major" -ge "$GAMES_ONLY_MAJOR" ]; then
+    warn "from macOS $GAMES_ONLY_MAJOR, Apple keeps Rosetta only for certain older games, so Wine may stop working on macOS $macos."
+  fi
+  if [ -x "$GAME_TEST_TOOL" ]; then
+    gtt=$("$GAME_TEST_TOOL" status 2>&1) || gtt="game-test-tool status failed"
+    info "This is a macOS beta (it has Apple's game-test-tool); its game test mode status:"
+    indent "$gtt"
+  fi
+}
+
+python_ok() {
+  [ -x "$1" ] && "$1" -I -B -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 9) else 1)' 2>/dev/null
+}
+
+probe_clt() {
+  clt=missing
+  clt_problem=
+  dev=
+  rc=0
+  dev=$("$XCODE_SELECT" -p 2>/dev/null) || rc=$?
+  if [ "$rc" -ne 0 ] || [ -z "$dev" ]; then
+    dev=
+    return 0
+  fi
+  clt=incomplete
+  if [ -n "${GAMEPORT_PYTHON:-}" ]; then
+    py=$GAMEPORT_PYTHON
+  else
+    py=$S$dev/usr/bin/python3
+  fi
+  if ! python_ok "$py"; then
+    clt_problem="no Python 3.9 or later at ${py#"$S"}"
+    return 0
+  fi
+  if [ ! -x "$S$dev/usr/bin/clang" ]; then
+    clt_problem="no clang at $dev/usr/bin/clang"
+    return 0
+  fi
+  clt=ok
+}
+
+probe_rosetta() {
+  rosetta=ok
+  rosetta_problem=
+  rc=0
+  arch_out=$("$ARCH" -x86_64 "$TRUE" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rosetta=missing
+    rosetta_problem="the x86_64 test program did not run (arch rc $rc): $arch_out"
+  fi
+  if ! "$PKGUTIL" --pkg-info="$TRANSLATOR_RECEIPT" >/dev/null 2>&1; then
+    rosetta=missing
+    rosetta_problem="${rosetta_problem:+$rosetta_problem$NL}no $TRANSLATOR_RECEIPT receipt"
+  fi
+  if [ ! -f "$TRANSLATOR_RUNTIME" ] || [ -h "$TRANSLATOR_RUNTIME" ]; then
+    rosetta=missing
+    rosetta_problem="${rosetta_problem:+$rosetta_problem$NL}no Rosetta runtime file"
+  fi
+}
+
+# find_root ARGS: the gameport root as bin/gameport finds it: --root DIR among the stage-1 ARGS, else
+# GAMEPORT_ROOT, else the default path (a link there leads to the root that setup --root made).
+find_root() {
+  root=${GAMEPORT_ROOT:-}
+  take_root=0
+  for arg in "$@"; do
+    if [ "$take_root" = 1 ]; then
+      root=$arg
+      take_root=0
+      continue
+    fi
+    case $arg in
+    --root) take_root=1 ;;
+    --root=*) root=${arg#--root=} ;;
+    esac
+  done
+  default_root="${HOME:-}/Library/Application Support/gameport"
+  root=${root:-$default_root}
+  case $root in
+  "~"/*) root=${HOME:-}/${root#"~"/} ;;
+  esac
+}
+
+# recorded_homebrew_choice ARGS: an earlier --no-homebrew holds: config.json in the root records it, and
+# plutil prints a JSON boolean as true or false (build-89, build-180). --with-homebrew ends it.
+recorded_homebrew_choice() {
+  find_root "$@"
+  config=$root/config.json
+  if [ -f "$config" ] && value=$("$PLUTIL" -extract no_homebrew raw -o - "$config" 2>/dev/null) &&
+    [ "$value" = true ]; then
+    no_homebrew=1
+    homebrew_recorded=1
+  fi
+}
+
+probe_brew() {
+  brew=missing
+  brew_version=
+  if [ "$no_homebrew" = 1 ]; then
+    brew=skip
+  elif [ -x "$BREW" ]; then
+    rc=0
+    brew_out=$(brew_run --version 2>/dev/null) || rc=$?
+    brew_version=${brew_out%%"$NL"*}
+    brew_version=${brew_version#Homebrew }
+    if [ "$rc" -eq 0 ] && [ -n "$brew_version" ]; then
+      brew=present
+    else
+      brew=broken
+      brew_problem="brew --version failed (rc $rc)"
+    fi
+  fi
+}
+
+read_pins() {
+  pins=$repo/data/pins.json
+  for key in version size team_id url sha256; do
+    rc=0
+    value=$("$PLUTIL" -extract "homebrew.$key" raw -o - "$pins" 2>&1) || rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$value" ]; then
+      die "$EX_HOMEBREW_FAILED" "data/pins.json has no homebrew.$key, so Homebrew.pkg cannot be checked" \
+        "Restore data/pins.json from a fresh copy of gameport, or run ./setup --no-homebrew." "$value"
+    fi
+    case $key in
+    version) pin_version=$value ;;
+    size) pin_size=$value ;;
+    team_id) pin_team=$value ;;
+    url) pin_url=$value ;;
+    sha256) pin_sha256=$value ;;
+    esac
+  done
+  pins_bad=
+  case $pin_size in
+  '' | *[!0-9]*) pins_bad="size '$pin_size' is not a byte count" ;;
+  esac
+  case $pin_sha256 in
+  *[!0-9a-f]*) pins_bad="sha256 '$pin_sha256' is not lower-case hex" ;;
+  esac
+  if [ "${#pin_sha256}" -ne 64 ]; then
+    pins_bad="sha256 '$pin_sha256' is not 64 characters"
+  fi
+  if [ "${pin_url%%://*}" != https ]; then
+    pins_bad="url '$pin_url' is not https"
+  fi
+  case $pin_team in
+  *[!A-Z0-9]*) pins_bad="team_id '$pin_team' is not a Team ID" ;;
+  esac
+  if [ "${#pin_team}" -ne 10 ]; then
+    pins_bad="team_id '$pin_team' is not 10 characters"
+  fi
+  if [ -n "$pins_bad" ]; then
+    die "$EX_HOMEBREW_FAILED" "data/pins.json's homebrew row is damaged: $pins_bad" \
+      "Restore data/pins.json from a fresh copy of gameport, or run ./setup --no-homebrew."
+  fi
+}
+
+print_plan() {
+  printf 'gameport setup, stage 0: macOS %s (%s), %s\n' "$macos" "${build:-build unknown}" "$machine"
+  case $clt in
+  ok) printf '  Command Line Tools  installed (%s)\n' "$dev" ;;
+  missing) printf "  Command Line Tools  missing: Apple's installer dialog opens (xcode-select --install); you click Install\n" ;;
+  *) printf '  Command Line Tools  incomplete: %s\n' "$clt_problem" ;;
+  esac
+  case $rosetta in
+  ok) printf '  Rosetta 2           installed\n' ;;
+  *) printf "  Rosetta 2           missing: Apple's softwareupdate installs it after you accept Apple's licence (needs your password)\n" ;;
+  esac
+  case $brew in
+  present) printf '  Homebrew            installed (Homebrew %s), adopted\n' "$brew_version" ;;
+  skip)
+    if [ "$homebrew_recorded" = 1 ]; then
+      printf '  Homebrew            not used (an earlier --no-homebrew; ./setup --with-homebrew uses it again)\n'
+    else
+      printf '  Homebrew            not used (--no-homebrew)\n'
+    fi
+    ;;
+  broken) printf '  Homebrew            installed but broken: %s\n' "$brew_problem" ;;
+  *)
+    printf '  Homebrew            missing: download Homebrew %s (%s bytes), check its size, sha256, signature\n' \
+      "$pin_version" "$pin_size"
+    printf '                      (team %s) and notarization, then install it (needs your password)\n' "$pin_team"
+    ;;
+  esac
+  printf '  then                bin/gameport setup --stage1 (Wine runtime, GPTK, test programs, launcher)\n'
+}
+
+pending_steps() {
+  pending=
+  if [ "$clt" = missing ]; then
+    pending="Command Line Tools"
+  fi
+  if [ "$rosetta" = missing ]; then
+    pending="${pending:+$pending, }Rosetta 2"
+  fi
+  if [ "$brew" = missing ]; then
+    pending="${pending:+$pending, }Homebrew"
+  fi
+}
+
+check_admin_member() {
+  user=$("$ID" -un 2>/dev/null) || user=
+  if [ -z "$user" ]; then
+    warn "could not read your account name; sudo decides whether you are an administrator."
+    return 0
+  fi
+  rc=0
+  member=$("$DSEDITGROUP" -o checkmember -m "$user" admin 2>&1) || rc=$?
+  if [ "$rc" -eq "$NOT_ADMIN_RC" ]; then
+    die "$EX_NOT_ADMIN_ACCOUNT" "your account is not an administrator of this Mac, and $root_steps need administrator rights" \
+      "Ask an administrator of this Mac to run ./setup." "dseditgroup rc $rc: $member"
+  fi
+  if [ "$rc" -ne 0 ]; then
+    warn "could not check administrator membership (dseditgroup rc $rc); sudo decides."
+  fi
+}
+
+accept_rosetta_licence() {
+  if [ "$agree_rosetta" = 1 ]; then
+    info "Apple's software licence agreement for Rosetta is accepted with --agree-rosetta-license; $APPLE_TERMS."
+    rosetta_via=flag
+    return 0
+  fi
+  if [ "$interactive" = 0 ]; then
+    die "$EX_NEEDS_ROSETTA_LICENSE" "Rosetta 2 is missing, and only you can accept Apple's licence for it" \
+      "Run ./setup in Terminal and accept Rosetta's licence at the prompt, or type ./setup --agree-rosetta-license yourself." \
+      "$rosetta_problem"
+  fi
+  printf '%s' "Rosetta 2 is missing. Apple's software licence agreement for Rosetta applies ($APPLE_TERMS); type yes to accept it and install Rosetta (anything else stops): " >&2
+  answer=
+  read -r answer || answer=
+  case $answer in
+  yes | Yes | YES) rosetta_via=prompt ;;
+  *)
+    die "$EX_NEEDS_ROSETTA_LICENSE" "Rosetta's licence was not accepted, so Rosetta 2 was not installed" \
+      "Run ./setup in Terminal and accept Rosetta's licence at the prompt, or type ./setup --agree-rosetta-license yourself."
+    ;;
+  esac
+}
+
+get_admin_rights() {
+  rc=0
+  sudo_out=$("$SUDO" -n "$TRUE" 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    sudo_mode=cached
+    return 0
+  fi
+  if [ "$interactive" = 1 ]; then
+    info "$root_steps need administrator rights: sudo asks for your password once (gameport never sees it)."
+    if ! "$SUDO" -v; then
+      die "$EX_NEEDS_ADMIN_PASSWORD" "sudo did not accept a password" "Run ./setup in Terminal; it asks for your password once."
+    fi
+    sudo_mode=terminal
+    return 0
+  fi
+  if [ -n "${SUDO_ASKPASS:-}" ]; then
+    rc=0
+    askpass_out=$("$SUDO" -A -v 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      sudo_mode=askpass
+      return 0
+    fi
+    die "$EX_NEEDS_ADMIN_PASSWORD" "sudo -A did not get a password from SUDO_ASKPASS (rc $rc)" \
+      "Run ./setup in Terminal; it asks for your password once." "$askpass_out"
+  fi
+  die "$EX_NEEDS_ADMIN_PASSWORD" "$root_steps need administrator rights, and this run has no terminal to ask for your password" \
+    "Run ./setup in Terminal; it asks for your password once." "sudo -n true: ${sudo_out:-rc $rc}"
+}
+
+# A password cached before a long wait (Apple's dialog, the download) can expire before the root step; at a
+# terminal sudo then asks again there.
+as_root() {
+  if [ "$sudo_mode" = cached ] && ! "$SUDO" -n "$TRUE" 2>/dev/null; then
+    if [ "$interactive" = 0 ]; then
+      die "$EX_NEEDS_ADMIN_PASSWORD" "sudo's cached password expired before ${1##*/} could run" \
+        "Run ./setup in Terminal; it asks for your password once."
+    fi
+    sudo_mode=terminal
+  fi
+  case $sudo_mode in
+  askpass) "$SUDO" -A "$@" ;;
+  terminal) "$SUDO" "$@" ;;
+  *) "$SUDO" -n "$@" ;;
+  esac
+}
+
+check_gui_session() {
+  manager=$("$LAUNCHCTL" managername 2>/dev/null) || manager=
+  if [ "$manager" != Aqua ]; then
+    die "$EX_NEEDS_GUI_SESSION" "$1 needs the Mac's desktop session, and this is a '${manager:-unknown}' session" \
+      "Run ./setup from the Mac's desktop session (Terminal on the Mac itself), not over SSH."
+  fi
+}
+
+install_clt() {
+  check_gui_session "Apple's Command Line Tools dialog"
+  rc=0
+  clt_out=$("$XCODE_SELECT" --install 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    probe_clt
+    if [ "$clt" = ok ]; then
+      return 0
+    fi
+    die "$EX_NEEDS_CLT_DIALOG" "xcode-select --install did not open Apple's dialog (rc $rc); it may already be open" \
+      "Finish Apple's Command Line Tools dialog (or run xcode-select --install yourself), then run ./setup again." "$clt_out"
+  fi
+  if [ "$interactive" = 0 ]; then
+    die "$EX_NEEDS_CLT_DIALOG" "the Command Line Tools are missing; Apple's installer dialog is now open" \
+      "Click Install in Apple's dialog and agree, then run ./setup again."
+  fi
+  info "Apple's dialog for the Command Line Tools is open: click Install there and agree to Apple's licence."
+  info "Waiting for the installation (checked every $CLT_POLL_SECONDS s, for up to $((CLT_POLL_SECONDS * CLT_POLL_LIMIT / 60)) min)..."
+  polls=0
+  while :; do
+    probe_clt
+    if [ "$clt" = ok ]; then
+      break
+    fi
+    if [ "$polls" -ge "$CLT_POLL_LIMIT" ]; then
+      if [ "$clt" = incomplete ]; then
+        die "$EX_CLT_UNAVAILABLE" "the Command Line Tools were installed, but $clt_problem" \
+          "Install Apple's Command Line Tools again with xcode-select --install, then run ./setup again."
+      fi
+      die "$EX_NEEDS_CLT_DIALOG" "the Command Line Tools are still missing after $((CLT_POLL_SECONDS * CLT_POLL_LIMIT / 60)) minutes" \
+        "Click Install in Apple's dialog and agree (or run xcode-select --install again), then run ./setup again."
+    fi
+    "$SLEEP" "$CLT_POLL_SECONDS"
+    polls=$((polls + 1))
+  done
+  note_installed clt
+  info "Command Line Tools installed ($dev)."
+}
+
+install_rosetta() {
+  info "Installing Rosetta 2 with Apple's softwareupdate (licence accepted at the $rosetta_via)..."
+  rc=0
+  as_root "$SOFTWAREUPDATE" --install-rosetta --agree-to-license || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    die "$EX_ROSETTA_UNAVAILABLE" "Apple's Rosetta installer failed (softwareupdate rc $rc)" \
+      "Read softwareupdate's output above and check the network connection, then run ./setup again."
+  fi
+  probe_rosetta
+  if [ "$rosetta" != ok ]; then
+    die "$EX_ROSETTA_UNAVAILABLE" "Rosetta 2 is still missing after softwareupdate finished" \
+      "Run ./setup again; if Rosetta stays missing, install it yourself with: softwareupdate --install-rosetta" \
+      "$rosetta_problem"
+  fi
+  note_installed "rosetta:$rosetta_via"
+  info "Rosetta 2 installed."
+}
+
+check_free_space() {
+  need_kib=$(($2 / 1024 + INSTALL_ROOM_KIB))
+  rc=0
+  df_out=$("$DF" -P "$1" 2>/dev/null) || rc=$?
+  last=${df_out##*"$NL"}
+  avail=
+  read -r _ _ _ avail _ <<EOF
+$last
+EOF
+  case $avail in
+  '' | *[!0-9]*) rc=1 ;;
+  esac
+  if [ "$rc" -ne 0 ]; then
+    warn "could not read the free space on the volume holding $1 (df rc $rc); continuing."
+    return 0
+  fi
+  free_kib=$((avail / 2))
+  if [ "$free_kib" -lt "$need_kib" ]; then
+    die "$EX_DISK_SPACE" "only $((free_kib / 1024)) MB are free on the volume holding $1; Homebrew needs about $((need_kib / 1024)) MB" \
+      "Free at least $(((need_kib - free_kib) / 1024 + 1)) MB on that volume, then run ./setup again."
+  fi
+}
+
+check_package_signature() {
+  rc=0
+  sig=$("$PKGUTIL" --check-signature "$1" 2>&1) || rc=$?
+  signer=
+  while IFS= read -r line; do
+    case $line in
+    *"1. Developer ID Installer: "*) signer=$line ;;
+    esac
+  done <<EOF
+$sig
+EOF
+  case $rc:$signer in
+  "0:"*"($pin_team)") ;;
+  *)
+    die "$EX_SIGNATURE_INVALID" "Homebrew.pkg is not signed with a Developer ID Installer certificate of team $pin_team (pkgutil rc $rc); nothing was installed" \
+      "Run ./setup again to download a fresh copy; if this repeats, report it, or run ./setup --no-homebrew." "$sig"
+    ;;
+  esac
+  rc=0
+  gatekeeper=$("$SPCTL" -a -t install "$1" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    die "$EX_SIGNATURE_INVALID" "Gatekeeper does not accept Homebrew.pkg for installation (spctl rc $rc); nothing was installed" \
+      "Run ./setup again to download a fresh copy; if this repeats, report it, or run ./setup --no-homebrew." "$gatekeeper"
+  fi
+}
+
+install_homebrew() {
+  check_gui_session "Homebrew's installer (it sets Homebrew up for the user at the Mac's screen)"
+  tmp=${TMPDIR:-/tmp}
+  work=$("$MKTEMP" -d "${tmp%/}/gameport-setup.XXXXXX") ||
+    die "$EX_DISK_SPACE" "could not make a download folder in $tmp" "Free some space on that volume (or set TMPDIR to a folder with room), then run ./setup again."
+  check_free_space "$work" "$pin_size"
+  pkg=$work/Homebrew.pkg
+  info "Downloading Homebrew $pin_version from $pin_url ..."
+  rc=0
+  "$CURL" -fL --proto '=https' --tlsv1.2 --retry 5 --retry-delay 5 --connect-timeout 20 \
+    --speed-limit 1024 --speed-time 60 -C - -o "$pkg.part" "$pin_url" || rc=$?
+  if [ "$rc" -eq "$CURL_WRITE_ERROR_RC" ]; then
+    die "$EX_DISK_SPACE" "could not write the download (curl rc $rc, a write error)" \
+      "Free some space on the volume holding $tmp, then run ./setup again."
+  fi
+  if [ "$rc" -ne 0 ]; then
+    die "$EX_NETWORK" "downloading Homebrew.pkg failed (curl rc $rc)" "Check the network connection, then run ./setup again."
+  fi
+  if [ ! -f "$pkg.part" ]; then
+    die "$EX_NETWORK" "curl finished without writing Homebrew.pkg" "Check the network connection, then run ./setup again."
+  fi
+  size=$("$WC" -c <"$pkg.part")
+  size=${size##* }
+  if [ "$size" != "$pin_size" ]; then
+    "$RM" -f "$pkg.part"
+    die "$EX_CHECKSUM_MISMATCH" "Homebrew.pkg is $size bytes, but data/pins.json pins $pin_size bytes" \
+      "The download was deleted; run ./setup again, and report it if it happens again."
+  fi
+  rc=0
+  sum=$("$SHASUM" -a 256 "$pkg.part") || rc=$?
+  sum=${sum%% *}
+  if [ "$rc" -ne 0 ]; then
+    "$RM" -f "$pkg.part"
+    die "$EX_CHECKSUM_MISMATCH" "could not compute Homebrew.pkg's sha256 (shasum rc $rc), so nothing was installed" \
+      "Check that the system's shasum (a Perl script) runs, then run ./setup again, or run ./setup --no-homebrew."
+  fi
+  if [ "$sum" != "$pin_sha256" ]; then
+    "$RM" -f "$pkg.part"
+    die "$EX_CHECKSUM_MISMATCH" "Homebrew.pkg's sha256 is $sum, but data/pins.json pins $pin_sha256" \
+      "The download was deleted; run ./setup again, and report it if it happens again."
+  fi
+  "$MV" "$pkg.part" "$pkg"
+  check_package_signature "$pkg"
+  info "Installing Homebrew $pin_version with Apple's installer..."
+  rc=0
+  as_root "$INSTALLER" -pkg "$pkg" -target / || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    die "$EX_HOMEBREW_FAILED" "Apple's installer could not install Homebrew.pkg (installer rc $rc)" \
+      "Run ./setup again; if it fails again, run ./setup --no-homebrew to set up without Homebrew."
+  fi
+  rc=0
+  brew_out=$(brew_run --version 2>/dev/null) || rc=$?
+  brew_version=${brew_out%%"$NL"*}
+  brew_version=${brew_version#Homebrew }
+  if [ "$rc" -ne 0 ] || [ -z "$brew_version" ]; then
+    die "$EX_HOMEBREW_FAILED" "Homebrew.pkg was installed, but /opt/homebrew/bin/brew does not run (rc $rc)" \
+      "Run /opt/homebrew/bin/brew doctor and fix what it reports, or run ./setup --no-homebrew."
+  fi
+  cleanup
+  note_installed homebrew
+  info "Homebrew $brew_version installed."
+}
+
+uninstall_by_hand() {
+  find_root "$@"
+  config=$root/config.json
+  launchers=$HOME/Applications/Gameport
+  if [ -f "$config" ] && value=$("$PLUTIL" -extract launcher_dir raw -o - "$config" 2>/dev/null); then
+    launchers=$value
+  fi
+  note=$HOME/$KEPT_DIR/$KEPT_NAME
+  if [ ! -f "$note" ] || [ -h "$note" ]; then
+    note=
+  fi
+  if [ ! -e "$root" ] && [ ! -e "$launchers" ] && [ -z "$note" ]; then
+    info "Nothing to remove: there is no gameport root at $root and no launcher folder at $launchers."
+    exit 0
+  fi
+  printf 'gameport cannot run its uninstaller here. Remove these yourself:\n'
+  printf '  %s   (the gameport root; bottles/ inside it holds your saved games)\n' "$root"
+  if [ -h "$default_root" ]; then
+    target=$("$READLINK" "$default_root" 2>/dev/null) || target=
+    printf '  %s   (a link to %s)\n' "$default_root" "$target"
+  fi
+  printf '  %s   (the Finder launchers)\n' "$launchers"
+  manifest=$root/manifest.json
+  count=0
+  if [ -f "$manifest" ]; then
+    count=$("$PLUTIL" -extract entries raw -o - "$manifest" 2>/dev/null) || count=0
+  fi
+  case $count in
+  '' | *[!0-9]*) count=0 ;;
+  esac
+  cache=
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    owned=$("$PLUTIL" -extract "entries.$i.owned" raw -o - "$manifest" 2>/dev/null) || owned=
+    kind=$("$PLUTIL" -extract "entries.$i.kind" raw -o - "$manifest" 2>/dev/null) || kind=
+    path=$("$PLUTIL" -extract "entries.$i.path" raw -o - "$manifest" 2>/dev/null) || path=
+    id=$("$PLUTIL" -extract "entries.$i.id" raw -o - "$manifest" 2>/dev/null) || id=
+    pinned=$("$PLUTIL" -extract "entries.$i.pinned" raw -o - "$manifest" 2>/dev/null) || pinned=
+    i=$((i + 1))
+    if [ "$owned" != true ]; then
+      continue
+    fi
+    case $kind:$path in
+    brew-formula:*)
+      formula=${id#brew:}
+      if [ "$pinned" = true ]; then
+        printf '  Homebrew formula %s: /opt/homebrew/bin/brew unpin %s (setup pinned it); then, only if brew uses --installed %s lists nothing, /opt/homebrew/bin/brew uninstall %s\n' \
+          "$formula" "$formula" "$formula" "$formula"
+      else
+        printf '  Homebrew formula %s: /opt/homebrew/bin/brew uninstall %s (only if brew uses --installed %s lists nothing)\n' \
+          "$formula" "$formula" "$formula"
+      fi
+      ;;
+    *:"\$DARWIN_USER_CACHE_DIR"/*)
+      if [ -z "$cache" ]; then
+        cache=$("$GETCONF" DARWIN_USER_CACHE_DIR 2>/dev/null) || cache=
+      fi
+      printf '  %s/%s   (%s)\n' "${cache%/}" "${path#"\$DARWIN_USER_CACHE_DIR"/}" "$kind"
+      ;;
+    *:"~"/*) printf '  %s/%s   (%s)\n' "$HOME" "${path#"~"/}" "$kind" ;;
+    *:/*) printf '  %s   (%s)\n' "$path" "$kind" ;;
+    esac
+  done
+  if [ -n "$note" ]; then
+    printf "  %s   (./setup's note of what it installed, not yet recorded)\n" "$note"
+  fi
+  printf 'Homebrew itself, the Command Line Tools and Rosetta 2 stay; they belong to macOS and to you.\n'
+  die "$EX_CLT_UNAVAILABLE" "gameport's uninstaller needs Python 3.9 or later, and ${clt_problem:-the Command Line Tools are not installed}" \
+    "Remove the paths listed above yourself, or install the Command Line Tools with xcode-select --install and run ./setup --uninstall again."
+}
+
+uninstall() {
+  probe_clt
+  ready=0
+  if [ -n "${GAMEPORT_PYTHON:-}" ]; then
+    if python_ok "$GAMEPORT_PYTHON"; then
+      ready=1
+    fi
+  elif [ "$clt" != missing ] && python_ok "$S$dev/usr/bin/python3"; then
+    ready=1
+  fi
+  if [ "$ready" = 0 ]; then
+    uninstall_by_hand "$@"
+  fi
+  if [ "$non_interactive" = 1 ]; then
+    set -- --non-interactive "$@"
+  fi
+  if [ "$mode" = dry-run ]; then
+    set -- --dry-run "$@"
+  fi
+  exec "$SH" "$repo/bin/gameport" uninstall "$@"
+}
+
+hand_off() {
+  if [ "$no_homebrew" = 1 ] && [ "$homebrew_recorded" = 0 ]; then
+    set -- --no-homebrew "$@"
+  fi
+  if [ "$with_homebrew" = 1 ]; then
+    set -- --with-homebrew "$@"
+  fi
+  if [ "$non_interactive" = 1 ]; then
+    set -- --non-interactive "$@"
+  fi
+  case $mode in
+  dry-run) set -- --dry-run "$@" ;;
+  check) set -- --check "$@" ;;
+  esac
+  GAMEPORT_STAGE0_INSTALLED=${installed# }
+  export GAMEPORT_STAGE0_INSTALLED
+  cleanup
+  exec "$SH" "$repo/bin/gameport" setup --stage1 "$@"
+}
+
+mode=apply
+non_interactive=0
+agree_rosetta=0
+no_homebrew=0
+with_homebrew=0
+homebrew_recorded=0
+uninstall_mode=0
+passing=0
+argc=$#
+argi=0
+while [ "$argi" -lt "$argc" ]; do
+  arg=$1
+  shift
+  argi=$((argi + 1))
+  if [ "$passing" = 1 ]; then
+    set -- "$@" "$arg"
+    continue
+  fi
+  case $arg in
+  --) passing=1 ;;
+  --dry-run | --check)
+    if [ "$mode" != apply ]; then
+      usage_error "--dry-run and --check cannot be combined"
+    fi
+    mode=${arg#--}
+    ;;
+  --non-interactive) non_interactive=1 ;;
+  --agree-rosetta-license) agree_rosetta=1 ;;
+  --no-homebrew) no_homebrew=1 ;;
+  --with-homebrew) with_homebrew=1 ;;
+  --uninstall) uninstall_mode=1 ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *) usage_error "unknown option: $arg" ;;
+  esac
+done
+if [ "$no_homebrew" = 1 ] && [ "$with_homebrew" = 1 ]; then
+  usage_error "--no-homebrew and --with-homebrew cannot be combined"
+fi
+if [ "$uninstall_mode" = 1 ]; then
+  if [ "$mode" = check ] || [ "$agree_rosetta" = 1 ] || [ "$no_homebrew" = 1 ] || [ "$with_homebrew" = 1 ]; then
+    usage_error "--uninstall goes only with --dry-run, --non-interactive and the uninstaller's options after --"
+  fi
+fi
+
+interactive=0
+if [ "$non_interactive" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  interactive=1
+fi
+installed=
+GAMEPORT_STAGE0_INSTALLED=
+sudo_mode=
+rosetta_via=
+root_steps=
+trap on_interrupt INT
+trap on_terminate TERM
+trap cleanup EXIT
+
+host_checks
+if [ "$uninstall_mode" = 1 ]; then
+  uninstall "$@"
+fi
+probe_clt
+probe_rosetta
+if [ "$no_homebrew" = 0 ] && [ "$with_homebrew" = 0 ]; then
+  recorded_homebrew_choice "$@"
+fi
+probe_brew
+if [ "$brew" = missing ]; then
+  read_pins
+fi
+print_plan
+if [ "$clt" = incomplete ]; then
+  die "$EX_CLT_UNAVAILABLE" "the Command Line Tools are installed, but $clt_problem" \
+    "Install Apple's Command Line Tools again with xcode-select --install, then run ./setup again."
+fi
+if [ "$brew" = broken ]; then
+  die "$EX_HOMEBREW_FAILED" "Homebrew at /opt/homebrew is broken: $brew_problem" \
+    "Run /opt/homebrew/bin/brew doctor and fix what it reports, or run ./setup --no-homebrew."
+fi
+pending_steps
+case $mode in
+check)
+  if [ -n "$pending" ]; then
+    die "$EX_PENDING" "stage 0 would install: $pending" "Run ./setup to do these steps."
+  fi
+  hand_off "$@"
+  ;;
+dry-run)
+  if [ "$clt" != ok ]; then
+    info "Stage 1 (bin/gameport setup --stage1 --dry-run) needs the Command Line Tools' python3; once they are installed, ./setup --dry-run shows its plan too."
+    exit 0
+  fi
+  hand_off "$@"
+  ;;
+esac
+
+if [ "$rosetta" = missing ]; then
+  root_steps="Rosetta 2"
+fi
+if [ "$brew" = missing ]; then
+  root_steps="${root_steps:+$root_steps and }Homebrew"
+fi
+if [ -n "$root_steps" ]; then
+  check_admin_member
+fi
+if [ "$rosetta" = missing ]; then
+  accept_rosetta_licence
+fi
+if [ -n "$root_steps" ]; then
+  get_admin_rights
+fi
+if [ "$clt" = missing ]; then
+  install_clt
+fi
+if [ "$rosetta" = missing ]; then
+  install_rosetta
+fi
+if [ "$brew" = missing ]; then
+  install_homebrew
+fi
+hand_off "$@"

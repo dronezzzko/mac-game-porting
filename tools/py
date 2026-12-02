@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs the Command Line Tools python3 with -I -B, never the /usr/bin/python3 shim (DESIGN.md §14.1).
+# GAMEPORT_PYTHON may name another Python 3.9+ (DESIGN.md §2.2), for example on a Linux CI runner.
+set -eu
+
+if [ -n "${GAMEPORT_PYTHON-}" ]; then
+  py=$GAMEPORT_PYTHON
+else
+  dev=$(/usr/bin/xcode-select -p 2>/dev/null) || dev=
+  py=${dev:+$dev/usr/bin/python3}
+fi
+if [ -z "$py" ] || [ ! -x "$py" ]; then
+  echo "tools/py: no usable python3 (looked for ${py:-the Command Line Tools python3})." >&2
+  echo "tools/py: install the Command Line Tools with: xcode-select --install" >&2
+  exit 42
+fi
+exec "$py" -I -B "$@"

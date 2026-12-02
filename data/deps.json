@@ -1,0 +1,86 @@
+{
+  "schema": "gameport.deps/1",
+  "about": "The Windows dependencies `gameport game deps <id> add VERB` may install (DESIGN 7.6, DECISIONS D-16): winetricks verbs from homebrew/core, with the game's own Visual C++ installer used first when it ships one. Every install takes a snapshot of the prefix first and is undone by restoring it. Nothing outside this list is installed. A verb with a `license` comes under someone else's terms (a licence, or for d3dcompiler_47 Microsoft's copyright with no licence text): `add` installs it only after the user accepts those terms, typing accept at the prompt or passing --accept-installer-eula (otherwise NEEDS_INSTALLER_EULA, 25), and records the acceptance in state/licenses.json. Its `url` and `text` say where the user reads the terms before accepting, or that there is no text; `\"readable\": false` marks terms with no text to read, and their prompt and next step then say so instead of asking the user to read and accept a licence. cjkfonts installs open-licensed fonts (build-102), so it needs none.",
+  "winetricks": {
+    "program": "/opt/homebrew/bin/winetricks",
+    "args": ["-q"],
+    "formula": "winetricks",
+    "facts": ["plat-09", "plat-12", "rel-07"]
+  },
+  "verbs": [
+    {
+      "verb": "corefonts",
+      "label": "Microsoft core fonts (Arial, Courier New, Times New Roman)",
+      "when": "by default in store bottles; otherwise when text is missing or drawn in the wrong font",
+      "license": {
+        "name": "Microsoft's End-User License Agreement for its TrueType core fonts",
+        "url": "https://corefonts.sourceforge.net/eula.htm",
+        "text": "the page above is the corefonts project's copy, word for word, of the agreement inside each font installer winetricks downloads (such as arial32.exe); read it there before you accept",
+        "facts": ["build-98", "build-99", "build-160"]
+      },
+      "facts": ["stores-41", "stores-42", "stores-43"]
+    },
+    {
+      "verb": "vcrun2022",
+      "label": "Visual C++ 2015-2022 runtime",
+      "when": "a missing VCRUNTIME140.dll or MSVCP140.dll",
+      "license": {
+        "name": "the Microsoft Software License Terms of the Visual C++ Redistributable",
+        "url": "https://aka.ms/VCRedistLicense",
+        "facts": ["build-98", "build-100"]
+      },
+      "bundled": {
+        "redist": "vcredist",
+        "arch_names": {"x86_64": "x64", "i386": "x86"},
+        "args": ["/install", "/quiet", "/norestart"],
+        "facts": ["compat-38", "min-13"]
+      },
+      "facts": ["compat-37", "compat-38", "stores-43"]
+    },
+    {
+      "verb": "d3dcompiler_47",
+      "label": "Direct3D shader compiler (d3dcompiler_47.dll)",
+      "when": "a missing d3dcompiler_47.dll",
+      "license": {
+        "name": "Microsoft's rights in its d3dcompiler_47.dll (copyright Microsoft Corporation, all rights reserved)",
+        "text": "there is none; the copy winetricks downloads from mozilla/fxc2 comes with no licence text, and Microsoft keeps all rights to it",
+        "readable": false,
+        "facts": ["build-98", "build-101"]
+      },
+      "facts": ["stores-43"]
+    },
+    {
+      "verb": "cjkfonts",
+      "label": "Chinese, Japanese and Korean fonts",
+      "when": "on request, for games whose text uses those scripts",
+      "facts": ["stores-43"]
+    }
+  ],
+  "never": [
+    {
+      "name": "directx9",
+      "why": "Microsoft's DirectX runtime installs under Wine but does not run, and Wine ships the d3dx9 DLLs itself",
+      "facts": ["compat-37"]
+    },
+    {
+      "name": "dxsetup",
+      "why": "a game's DirectX setup is never run under Wine",
+      "facts": ["compat-37", "compat-60"]
+    },
+    {
+      "name": "mf",
+      "why": "it copies Windows 7 Media Foundation files into the bottle; the runtime plays game videos through GStreamer",
+      "facts": ["unity-33"]
+    },
+    {
+      "name": "mf-install",
+      "why": "it adds Microsoft's own Media Foundation DLLs, which gameport never installs",
+      "facts": ["unity-34"]
+    },
+    {
+      "name": "mfplat",
+      "why": "native Media Foundation DLLs are never installed; the runtime's own Media Foundation decodes the videos",
+      "facts": ["unity-34"]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# gameport diagnose fixture for the signature anti-cheat-exit.
+# An Easy Anti-Cheat marker and an exit after 3 s (compat-11, compat-23).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "anticheat:eac-eos"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 1,
+  "after_s": 3.0
+ }
+}
+== wine.log ==
+0024:err:ntoskrnl:ZwLoadDriver failed to create driver: c00000e5

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Fake installer -pkg PKG -target /: needs root (the fake sudo) and an existing PKG; exits FAKE_INSTALLER_RC
+# (default 0) and on success puts the fake brew into the system root.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log installer "$@"
+if [ "$#" -ne 4 ] || [ "$1" != -pkg ] || [ "$3" != -target ] || [ "$4" != / ]; then
+  fake_unexpected installer "$@"
+fi
+if [ "${FAKE_AS_ROOT:-}" != 1 ] || [ ! -f "$2" ]; then
+  exit 1
+fi
+rc=${FAKE_INSTALLER_RC:-0}
+if [ "$rc" -eq 0 ]; then
+  fake_install opt/homebrew/bin/brew
+fi
+exit "$rc"

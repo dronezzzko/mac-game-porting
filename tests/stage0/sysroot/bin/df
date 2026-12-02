@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake df -P PATH: the target Mac's output format (tool-13), with FAKE_DF_AVAILABLE 512-byte blocks free.
+# shellcheck source=SCRIPTDIR/../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log df "$@"
+if [ "$#" -ne 2 ] || [ "$1" != -P ]; then
+  fake_unexpected df "$@"
+fi
+printf 'Filesystem   512-blocks      Used  Available Capacity  Mounted on\n'
+printf '/dev/disk3s5 1942597960 418281688 %s    23%%    /System/Volumes/Data\n' "${FAKE_DF_AVAILABLE:-1468084888}"

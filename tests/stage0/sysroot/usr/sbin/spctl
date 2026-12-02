@@ -1,0 +1,16 @@
+#!/bin/sh
+# Fake Gatekeeper assessment, `-a -t install PKG`: exits FAKE_SPCTL_RC (default 0) with plat-12's "accepted"
+# text; a non-zero rc (plat-28: 3 is a denial) prints "rejected".
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log gatekeeper "$@"
+if [ "$#" -ne 4 ] || [ "$1 $2 $3" != "-a -t install" ]; then
+  fake_unexpected gatekeeper "$@"
+fi
+rc=${FAKE_SPCTL_RC:-0}
+if [ "$rc" -eq 0 ]; then
+  printf '%s: accepted\nsource=Notarized Developer ID\n' "$4" >&2
+else
+  printf '%s: rejected\n' "$4" >&2
+fi
+exit "$rc"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake Command Line Tools clang: stage 0 only checks that it is there.
+# shellcheck source=SCRIPTDIR/../../../../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log clang "$@"

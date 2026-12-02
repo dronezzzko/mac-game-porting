@@ -1,0 +1,26 @@
+# gameport diagnose fixture for the signature no-window.
+# Alive for 180 s with no visible window (stores-31).
+== launch.json ==
+{
+ "mode": "test",
+ "diagnose": false,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 180.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": null
+}
+== windows.txt ==
+# t+30 s

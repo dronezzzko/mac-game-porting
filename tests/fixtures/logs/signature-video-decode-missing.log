@@ -1,0 +1,45 @@
+# gameport diagnose fixture for the signature video-decode-missing.
+# The window is up and mfplat.dll is mapped, but GStreamer never chose an element (unity-01 to unity-06).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "d3dmetal",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": true,
+ "window": {
+  "seen": true,
+  "first_s": 75.0,
+  "title": "Demo Game",
+  "class": "UnityWndClass",
+  "image": "C:\\Games\\Demo Game\\Demo Game.exe",
+  "own": true
+ },
+ "proof": {
+  "pids": [
+   70001
+  ],
+  "d3dmetal_images": [
+   "/root/engines/e/wine/lib/external/D3DMetal.framework/Versions/A/D3DMetal"
+  ],
+  "adapter": "AMD Compatibility Mode",
+  "vendor_id": "0x1002",
+  "signals": 2,
+  "proven": true
+ },
+ "exit": null
+}
+== vmmap.txt ==
+# t+30 s
+mapped file 00006ffff8d40000-00006ffff8e20000 [  896K] r-x/r-x SM=COW  /root/bottles/demo/prefix/drive_c/windows/system32/mfplat.dll
+== gst.log ==
+0:00:00.102726291 69779 0x600000a42580 WARN                    WINE wg_parser.c:729:sink_event_cb: Ignoring "stream-start" event.

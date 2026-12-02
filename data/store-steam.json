@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "source": "docs/research/DESIGN.md section 12; docs/DECISIONS.md D-23 and D-35",
+  "bottle": "store-steam",
+  "runtime": {
+    "family": "winecx-gptk",
+    "min_version": [4, 8, 3],
+    "facts": ["stores rec 1", "stores-22", "stores-23"]
+  },
+  "installer": {
+    "name": "SteamSetup.exe",
+    "urls": [
+      "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe",
+      "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe"
+    ],
+    "allowlist": [
+      {
+        "sha256": "7d3654531c32d941b8cae81c4137fc542172bfa9635f169cb392f245a0a12bcb",
+        "size": 2380800,
+        "facts": ["stores-01", "stores-02", "spike-137", "spike-138"]
+      }
+    ],
+    "silent_switch": "/S",
+    "signer": "CN=Valve Corp.",
+    "facts": ["stores-03", "stores-06", "stores-40", "spike-143"]
+  },
+  "install_dir": ["Program Files (x86)", "Steam"],
+  "installed_files": ["steam.exe", "uninstall.exe"],
+  "app_defaults": [
+    {
+      "exe": "steamwebhelper.exe",
+      "dll": "nvapi64",
+      "value": "",
+      "facts": ["spike-142", "stores-19", "DECISIONS D-35"]
+    }
+  ],
+  "sign_in_titles": ["Sign in to Steam", "Bei Steam anmelden"],
+  "sign_in_titles_facts": ["spike-148", "stores-44"],
+  "localization_dir": ["steamui", "localization"],
+  "updater_class": "BootstrapUpdateUIClass",
+  "webhelper": ["bin", "cef", "cef.win64", "steamwebhelper.exe"],
+  "webhelper_launched": "Startup - webhelper launched",
+  "crash_loop": "webhelper crashing too often",
+  "connection_states": ["Connecting", "Connected", "Logging On", "Logged On", "Logging Off", "Logged Off"],
+  "signed_in_state": "Logged On",
+  "client_facts": ["exp-11", "stores-32", "spike-145", "spike-148", "spike-150"],
+  "d3dm_cache_names": ["steam.exe", "steamwebhelper.exe", "steamsysinfo.exe"],
+  "d3dm_cache_facts": ["spike-169", "DECISIONS D-36"],
+  "ladder": [[], ["-cef-disable-gpu-compositing"], ["-cef-disable-gpu"], ["-no-cef-sandbox"]],
+  "ladder_facts": ["stores-12", "stores-13", "stores rec 9"],
+  "shutdown_flag": "-shutdown"
+}

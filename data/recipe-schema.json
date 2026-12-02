@@ -1,0 +1,184 @@
+{
+  "schema": "gameport.recipe-schema/1",
+  "recipe": "gameport.recipe/1",
+  "about": "The portable recipe format (DESIGN.md 10.1). gameport.recipe_check validates a recipe against `root` and the privacy rules below; unknown keys are refused. A recipe holds no game content (names, sizes and hashes only), no credentials and no personal paths. Machine-local data (source path, bottle id, game folder in the bottle, launcher path) lives in games/<id>/local.json and is never exported.",
+  "max_bytes": 65536,
+  "privacy": {
+    "credential_keys": "(?i)(password|passwd|token|secret|cookie|session|credential|api[_-]?key)",
+    "hash_key_suffix": "sha256",
+    "windows_users": ["crossover", "public"],
+    "max_string": 512,
+    "token_min_length": 24,
+    "token_entropy": 4.0,
+    "hex_run": 32
+  },
+  "root": {
+    "type": "object",
+    "required": ["schema", "id", "title", "source", "install", "engine", "bottle", "launch", "settings",
+                 "dll_overrides", "fixes", "verdict", "verification", "status", "provisional", "history"],
+    "properties": {
+      "schema": {"type": "string", "enum": ["gameport.recipe/1"]},
+      "id": {"type": "string", "pattern": "^[a-z0-9_][a-z0-9._+-]{0,127}$"},
+      "title": {"type": "string", "pattern": "^\\S(.*\\S)?$", "max_length": 200},
+      "source": {
+        "type": "object",
+        "required": ["kind", "store", "store_ids", "engine", "fingerprint"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["folder", "installer"]},
+          "store": {"type": "string", "nullable": true, "enum": ["gog", "steam", "epic", "ea", "ubisoft", "battle-net"]},
+          "store_ids": {
+            "type": "object",
+            "keys": "^(gog|steam|epic)$",
+            "values": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$"}
+          },
+          "engine": {
+            "type": "object",
+            "nullable": true,
+            "required": ["name", "version"],
+            "properties": {
+              "name": {"type": "string", "max_length": 64},
+              "version": {"type": "string", "nullable": true, "max_length": 64}
+            }
+          },
+          "fingerprint": {
+            "type": "object",
+            "required": ["main_exe", "main_exe_size", "main_exe_sha256", "file_count"],
+            "properties": {
+              "main_exe": {"type": "string", "pattern": "(?i)\\.exe$", "max_length": 260},
+              "main_exe_size": {"type": "integer", "nullable": true, "minimum": 0},
+              "main_exe_sha256": {"type": "string", "nullable": true, "pattern": "^[0-9a-f]{64}$"},
+              "file_count": {"type": "integer", "nullable": true, "minimum": 0}
+            }
+          }
+        }
+      },
+      "install": {
+        "type": "object",
+        "required": ["mode", "installer"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["copy", "in-place"]},
+          "installer": {
+            "type": "object",
+            "nullable": true,
+            "required": ["type"],
+            "properties": {"type": {"type": "string", "enum": ["inno", "nsis", "msi", "unknown"]}}
+          }
+        }
+      },
+      "engine": {
+        "type": "object",
+        "required": ["use", "min_runtime", "min_gptk", "requires", "tested_with"],
+        "properties": {
+          "use": {"type": "string", "pattern": "^(default|[a-z0-9_][a-z0-9._-]*\\+[a-z0-9_][a-z0-9._-]*)$"},
+          "min_runtime": {"type": "string", "nullable": true, "pattern": "^[a-z0-9_][a-z0-9._-]{0,127}$"},
+          "min_gptk": {"type": "string", "nullable": true, "pattern": "^[0-9][0-9a-z.]{0,31}$"},
+          "requires": {"type": "array", "max_items": 4, "items": {"type": "string", "enum": ["d3dmetal"]}},
+          "tested_with": {"type": "string", "nullable": true, "pattern": "^[a-z0-9_][a-z0-9._-]*\\+[a-z0-9_][a-z0-9._-]*$"}
+        }
+      },
+      "bottle": {
+        "type": "object",
+        "required": ["windows_version", "sync", "isolation", "deps"],
+        "properties": {
+          "windows_version": {"type": "string", "enum": ["inherit", "win11", "win10", "win81", "win8", "win7", "vista", "winxp", "winxp64"]},
+          "sync": {"type": "string", "enum": ["none", "msync"]},
+          "isolation": {"type": "string", "enum": ["strict"]},
+          "deps": {"type": "array", "max_items": 16, "items": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$"}}
+        }
+      },
+      "launch": {
+        "type": "object",
+        "required": ["exe", "workdir", "args", "log_args"],
+        "properties": {
+          "exe": {"type": "string", "pattern": "(?i)\\.exe$", "max_length": 260},
+          "workdir": {"type": "string", "max_length": 260},
+          "args": {"type": "array", "max_items": 64, "items": {"type": "string", "max_length": 260}},
+          "log_args": {"type": "array", "max_items": 8, "items": {"type": "string", "max_length": 260}}
+        }
+      },
+      "settings": {
+        "type": "object",
+        "keys": "^[a-z0-9_.]{1,64}$",
+        "values": {"type": ["string", "boolean", "integer", "number", "array"]}
+      },
+      "dll_overrides": {
+        "type": "object",
+        "keys": "^[a-z0-9_][a-z0-9_.+-]{0,63}$",
+        "values": {"type": "string", "enum": ["n", "b", "n,b", "b,n", ""]}
+      },
+      "fixes": {
+        "type": "array",
+        "max_items": 16,
+        "items": {
+          "type": "object",
+          "required": ["id", "op", "from_glob", "applied", "files", "reason", "offer_on", "source"],
+          "properties": {
+            "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+            "op": {"type": "string", "enum": ["move-aside"]},
+            "from_glob": {"type": "string", "max_length": 260},
+            "applied": {"type": "boolean"},
+            "files": {
+              "type": "array",
+              "max_items": 256,
+              "items": {
+                "type": "object",
+                "required": ["path", "size", "sha256"],
+                "properties": {
+                  "path": {"type": "string", "max_length": 260},
+                  "size": {"type": "integer", "minimum": 0},
+                  "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }
+              }
+            },
+            "reason": {"type": "string", "max_length": 300},
+            "offer_on": {"type": "array", "max_items": 8, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}},
+            "source": {"type": "string", "nullable": true, "max_length": 200}
+          }
+        }
+      },
+      "verdict": {
+        "type": "object",
+        "required": ["tier", "markers"],
+        "properties": {
+          "tier": {"type": "string", "enum": ["blocked", "online-broken", "per-title", "needs-store", "info"]},
+          "markers": {"type": "array", "max_items": 32, "items": {"type": "string", "pattern": "^(anticheat|drm|store|launchers):[A-Za-z0-9._-]{1,64}$"}}
+        }
+      },
+      "verification": {
+        "type": "object",
+        "required": ["d3dmetal_proven", "window_seen", "main_menu", "checked_on"],
+        "properties": {
+          "d3dmetal_proven": {"type": "boolean", "nullable": true},
+          "window_seen": {"type": "boolean", "nullable": true},
+          "main_menu": {"type": "string", "enum": ["unconfirmed", "reached", "not-reached"]},
+          "checked_on": {
+            "type": "object",
+            "nullable": true,
+            "required": ["macos", "runtime", "gptk"],
+            "properties": {
+              "macos": {"type": "string", "nullable": true, "pattern": "^[0-9][0-9.]{0,15}$"},
+              "runtime": {"type": "string", "nullable": true, "pattern": "^[a-z0-9_][a-z0-9._-]{0,127}$"},
+              "gptk": {"type": "string", "nullable": true, "pattern": "^[0-9][0-9a-z.-]{0,63}$"}
+            }
+          }
+        }
+      },
+      "status": {"type": "string", "enum": ["untested", "unconfirmed", "working", "not-working"]},
+      "provisional": {"type": "string", "nullable": true, "enum": ["gptk-absent"]},
+      "history": {
+        "type": "array",
+        "max_items": 200,
+        "items": {
+          "type": "object",
+          "required": ["at", "change", "result", "evidence"],
+          "properties": {
+            "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+            "change": {"type": "string", "max_length": 300},
+            "result": {"type": "string", "enum": ["kept", "undone", "confirmed", "not-working"]},
+            "evidence": {"type": "string", "nullable": true, "max_length": 300}
+          }
+        }
+      }
+    }
+  }
+}

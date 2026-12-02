@@ -1,0 +1,34 @@
+# gameport diagnose fixture for the signature wined3d-no-d3d11.
+# Direct3D 11 on wined3d: the test program's report when D3D11CreateDevice fails (spike-48).
+== launch.json ==
+{
+ "mode": "diagnose",
+ "diagnose": true,
+ "backend": "wined3d",
+ "gptk": true,
+ "requires_d3dmetal": true,
+ "engine_name": "Unity",
+ "markers": [
+  "store:gog-info"
+ ],
+ "settings": {},
+ "registry_new": false,
+ "macos_build_changed": false,
+ "observed_s": 95.0,
+ "alive_at_end": false,
+ "window": {
+  "seen": false
+ },
+ "proof": null,
+ "exit": {
+  "rc": 12,
+  "after_s": 2.0
+ }
+}
+== stdout.log ==
+program=gp-d3d11-smoke
+api=d3d11
+wine_version=11.19
+result=fail
+exit_code=12
+reason=D3D11CreateDevice failed

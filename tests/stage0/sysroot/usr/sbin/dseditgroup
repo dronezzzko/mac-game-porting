@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fake dseditgroup -o checkmember -m USER admin, with plat-34's texts: FAKE_ADMIN=no gives rc 67.
+# shellcheck source=SCRIPTDIR/../../../fake-lib.sh
+. "$FAKE_HOME/fake-lib.sh"
+fake_log dseditgroup "$@"
+if [ "$#" -ne 5 ] || [ "$1 $2 $3 $5" != "-o checkmember -m admin" ]; then
+  fake_unexpected dseditgroup "$@"
+fi
+if [ "${FAKE_ADMIN:-yes}" = no ]; then
+  printf 'no %s is NOT a member of admin\n' "$4"
+  exit 67
+fi
+printf 'yes %s is a member of admin\n' "$4"
