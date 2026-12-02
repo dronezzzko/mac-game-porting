@@ -372,8 +372,9 @@ are kept and listed as not gameport's, and the plan names each game record (`gam
   the records of the kept games in `games`, and a note. To delete games too, run
   `bin/gameport uninstall --delete-games`; it asks for each game by its id.
 - **Homebrew formulae** that gameport installed (winetricks) go only with `--remove-brew-formulae`, and only
-  when nothing else needs them. Uninstall always takes off the pin setup put on winetricks, so a formula that
-  stays upgrades and uninstalls normally again (build-125).
+  when nothing else needs them. gameport's brew calls set `HOMEBREW_NO_AUTOREMOVE`, so Homebrew does not also
+  remove other formulae that nothing needs any more (build-108). Uninstall always takes off the pin setup put
+  on winetricks, so a formula that stays upgrades and uninstalls normally again (build-125).
 - **Never touched:** Homebrew itself, the Command Line Tools, Rosetta, CrossOver, Whisky bottles, Steam
   libraries, other Wine prefixes, your GPTK image and your games' own folders. The uninstaller prints where
   each one's own removal steps are.
