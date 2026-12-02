@@ -17,6 +17,7 @@ from gameport import (
     fixes,
     game_views,
     layout,
+    ledger,
     peers,
     port_state,
     recipe_new,
@@ -34,6 +35,7 @@ from gameport.errors import GameportError
 from gameport.log import redact
 
 KEEP_VERDICT = "kept without a main-menu verdict"
+PROVISIONAL = "gptk-absent"
 
 
 def _bottle(ctx: Any, game_id: str) -> str:
@@ -97,10 +99,40 @@ def _change_text(entry: dict[str, Any]) -> str:
     return f"{entry.get('key')}={changes.display(entry.get('after'))}"
 
 
+def _engine_part(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What a keep may rewrite in the recipe (_record_kept): engine.requires and the provisional mark."""
+    if doc is None:
+        return None
+    return {"requires": list(doc["engine"].get("requires") or []), "provisional": doc.get("provisional")}
+
+
+def _undo_engine_part(doc: dict[str, Any], record: dict[str, Any], undone: dict[str, Any]) -> None:
+    """An undone engine change that was kept puts the recipe's engine.requires and provisional mark back as
+    they were before the keep. A keep recorded without them leaves both to follow the bottle's engine:
+    D3DMetal is required only on a GPTK engine, and a +none engine is provisional again when port's pick for
+    a GPTK engine is d3dmetal."""
+    kept = [found for found in undone.get("verdicts") or [] if found.get("result") == ledger.KEPT]
+    if undone.get("kind") != "engine" or not kept:
+        return
+    before = kept[-1].get("recipe_before")
+    if isinstance(before, dict):
+        doc["engine"]["requires"] = list(before.get("requires") or [])
+        doc["provisional"] = before.get("provisional")
+        return
+    on_gptk = layout.split_engine_id(record["engine"])[1] is not None
+    auto = record.get("auto_backend")
+    doc["engine"]["requires"] = ["d3dmetal"] if on_gptk else []
+    if on_gptk:
+        doc["provisional"] = None
+    elif isinstance(auto, dict) and auto.get("gptk") == "d3dmetal":
+        doc["provisional"] = PROVISIONAL
+
+
 def undo(ctx: Any, args: Any) -> dict[str, Any]:
     """`game undo ID [--confirm ID]`: the newest pending or kept change is reverted, and the recipe follows
-    the bottle. The typed ids go to changes.undo_last, which asks before an undo that puts a snapshot back
-    (the saved games roll back with it)."""
+    the bottle, an undone engine change's keep included (_undo_engine_part). The typed ids go to
+    changes.undo_last, which asks before an undo that puts a snapshot back (the saved games roll back with
+    it)."""
     state, game_id = ctx.state, args.id
     bottle_id = _bottle(ctx, game_id)
     result = changes.undo_last(ctx, bottle_id, handlers={"fix": fixes.undo_step}, confirm=args.confirm)
@@ -111,6 +143,7 @@ def undo(ctx: Any, args: Any) -> dict[str, Any]:
         recipes.sync_from_bottle(doc, record)
         if undone.get("kind") == "deps" and undone.get("key") in doc["bottle"]["deps"]:
             doc["bottle"]["deps"].remove(undone["key"])
+        _undo_engine_part(doc, record, undone)
         doc["history"].append(recipes.history_item(_change_text(undone), "undone", "the same or worse"))
 
     recipes.update(state, game_id, change)
@@ -168,7 +201,8 @@ def _keep(ctx: Any, game_id: str) -> dict[str, Any]:
     are, since nobody said whether the main menu is on screen."""
     state = ctx.state
     bottle_id = _bottle(ctx, game_id)
-    result = changes.keep_pending(ctx, bottle_id, evidence=KEEP_VERDICT)
+    before = _engine_part(recipes.try_load(state.root, game_id))
+    result = changes.keep_pending(ctx, bottle_id, evidence=KEEP_VERDICT, recipe_before=before)
     kept = result.get("kept")
     if kept:
         record = bottle.load(state, bottle_id)
@@ -195,7 +229,10 @@ def confirm(ctx: Any, args: Any) -> dict[str, Any]:
     bottle_id = _bottle(ctx, game_id)
     reached = args.main_menu == "yes"
     verdict = "main menu reached" if reached else "better; the main menu is not reached yet"
-    result = changes.keep_pending(ctx, bottle_id, evidence=f"main menu: {args.main_menu}")
+    before = _engine_part(recipes.try_load(state.root, game_id))
+    result = changes.keep_pending(
+        ctx, bottle_id, evidence=f"main menu: {args.main_menu}", recipe_before=before
+    )
     record = bottle.load(state, bottle_id)
     kept = result.get("kept")
     kept_runs = runlogs.stamps(state.root, bottle_id)

@@ -59,7 +59,10 @@ def changes(state: Any, bottle_id: str) -> list[dict[str, Any]]:
         elif item.get("type") == VERDICT and item.get("change") in table and item.get("result") in VERDICTS:
             entry = table[item["change"]]
             entry["result"] = item["result"]
-            entry["verdicts"].append({k: item.get(k) for k in ("at", "result", "evidence")})
+            verdict = {k: item.get(k) for k in ("at", "result", "evidence")}
+            if isinstance(item.get("recipe_before"), dict):
+                verdict["recipe_before"] = item["recipe_before"]
+            entry["verdicts"].append(verdict)
     return [table[seq] for seq in sorted(table)]
 
 
@@ -161,11 +164,20 @@ def append_change(
 
 
 def append_verdict(
-    state: Any, bottle_id: str, seq: int, result: str, evidence: str | None = None
+    state: Any,
+    bottle_id: str,
+    seq: int,
+    result: str,
+    evidence: str | None = None,
+    recipe_before: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """A change's verdict; a keep also records the recipe values it is about to rewrite (recipe_before), so
+    an undo of that change can put them back."""
     if result not in VERDICTS:
         raise ValueError(f"a verdict is one of {VERDICTS}")
     item = {"type": VERDICT, "change": seq, "at": utc_iso(), "result": result, "evidence": evidence}
+    if recipe_before is not None:
+        item["recipe_before"] = recipe_before
     return _append(state, bottle_id, item)
 
 

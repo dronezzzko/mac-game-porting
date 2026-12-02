@@ -321,7 +321,7 @@ def undo_last(
             _undo_step(ctx, bottle_id, entry, step, handlers or {}, keep)
         evidence = None if keep is None else f"the bottle before the undo is kept as the snapshot {keep}"
         ledger.append_verdict(state, bottle_id, entry["seq"], ledger.UNDONE, evidence)
-    summary = {k: entry.get(k) for k in ("seq", "kind", "key", "before", "after", "at")}
+    summary = {k: entry.get(k) for k in ("seq", "kind", "key", "before", "after", "at", "verdicts")}
     message = f"undid {ledger.describe(entry)}: {entry['key']} is {display(entry['before'])} again"
     if keep is not None:
         message += (
@@ -337,15 +337,18 @@ def undo_last(
     }
 
 
-def keep_pending(ctx: Any, bottle_id: str, evidence: str | None = None) -> dict[str, Any]:
-    """The keep verdict (`game confirm`): the pending change stays; None when nothing was pending."""
+def keep_pending(
+    ctx: Any, bottle_id: str, evidence: str | None = None, recipe_before: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The keep verdict (`game confirm`): the pending change stays; None when nothing was pending. The
+    verdict records recipe_before, the recipe values the keep rewrites, which an undo of it puts back."""
     state = ctx.state
     with bottle.locked(state, bottle_id, command="game confirm"):
         bottle.load(state, bottle_id)
         entry = ledger.pending(state, bottle_id)
         if entry is None:
             return {"bottle": bottle_id, "kept": None, "message": "no change was waiting for a verdict"}
-        ledger.append_verdict(state, bottle_id, entry["seq"], ledger.KEPT, evidence)
+        ledger.append_verdict(state, bottle_id, entry["seq"], ledger.KEPT, evidence, recipe_before)
     kept = {k: entry.get(k) for k in ("seq", "kind", "key", "before", "after", "at")}
     return {"bottle": bottle_id, "kept": kept, "message": f"kept {ledger.describe(entry)}"}
 

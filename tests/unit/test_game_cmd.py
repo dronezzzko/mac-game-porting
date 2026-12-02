@@ -12,7 +12,7 @@ from unittest import mock
 from tests.support.tmproots import tree_snapshot
 from tests.unit.gamekit import EXE, GAME, GPTK_ENGINE, NONE_ENGINE, WINDOW, GameWorld, Windows, write_run
 
-from gameport import changes, launcher, layout, ledger, peers, recipe, runlogs
+from gameport import bottle, changes, gptk, launch_prep, launcher, layout, ledger, peers, recipe, runlogs
 from gameport.errors import GameportError
 
 
@@ -253,6 +253,83 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, env["data"]["running"]), (0, False))
         code, env, _ = self.w.cli("--json", "game", "logs", GAME, "--last", "1")
         self.assertEqual(env["data"]["runs"][0]["mode"], "test")
+
+
+class UndoKeptEngineTest(unittest.TestCase):
+    """An undo of a kept engine change puts back what the keep wrote into the recipe: engine.requires and the
+    provisional mark, so a game moved back to its +none engine launches and is listed for GPTK again."""
+
+    def setUp(self) -> None:
+        self.w = GameWorld(self, engine=NONE_ENGINE)
+        self.w.system()
+        doc = recipe.load(self.w.root, GAME)
+        doc["provisional"], doc["engine"]["requires"] = "gptk-absent", []
+        recipe.save(self.w.state, GAME, doc)
+
+    def engine_part(self) -> tuple[object, object]:
+        doc = recipe.load(self.w.root, GAME)
+        return doc["provisional"], doc["engine"]["requires"]
+
+    def move_to_gptk_and_back(self, *verdict: str) -> None:
+        code, env, _ = self.w.cli("--json", "game", "set", GAME, f"engine={GPTK_ENGINE}")
+        self.assertEqual(code, 0, env)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, *verdict)
+        self.assertEqual(code, 0, env)
+        self.assertEqual(self.engine_part(), (None, ["d3dmetal"]))
+        code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+        self.assertEqual(code, 0, env)
+
+    def assert_back_on_the_fallback(self) -> None:
+        record = bottle.load(self.w.state, GAME)
+        self.assertEqual(record["engine"], NONE_ENGINE)
+        self.assertEqual(self.engine_part(), ("gptk-absent", []))
+        self.assertEqual([g["id"] for g in gptk.provisional_games(self.w.state)], [GAME])
+        launch_prep.check_gptk(self.w.ctx, record, recipe.load(self.w.root, GAME))
+
+    def test_keep_then_undo(self) -> None:
+        self.move_to_gptk_and_back("--keep")
+        self.assert_back_on_the_fallback()
+
+    def test_main_menu_no_then_undo(self) -> None:
+        self.move_to_gptk_and_back("--main-menu", "no")
+        self.assert_back_on_the_fallback()
+
+    def test_a_keep_recorded_before_the_values_were_follows_the_engine(self) -> None:
+        """A keep recorded without the recipe's earlier values: requires follows the engine, and the mark
+        comes back on a +none engine when port's pick for a GPTK engine is D3DMetal."""
+        record = bottle.load(self.w.state, GAME)
+        bottle.save(self.w.state, dict(record, auto_backend={"gptk": "d3dmetal", "none": "dxvk"}))
+        self.w.cli("--json", "game", "set", GAME, f"engine={GPTK_ENGINE}")
+        self.w.cli("--json", "game", "confirm", GAME, "--keep")
+        path = ledger.path(self.w.state, GAME)
+        with open(path, encoding="utf-8") as handle:
+            items = [json.loads(line) for line in handle.read().splitlines()]
+        self.assertTrue(any("recipe_before" in item for item in items), "the keep records the earlier values")
+        with open(path, "w", encoding="utf-8") as handle:
+            for item in items:
+                item.pop("recipe_before", None)
+                handle.write(json.dumps(item) + "\n")
+        code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+        self.assertEqual(code, 0, env)
+        self.assert_back_on_the_fallback()
+
+    def test_undo_of_a_kept_move_off_gptk_needs_d3dmetal_again(self) -> None:
+        world = GameWorld(self)
+        world.system()
+        world.cli("--json", "game", "set", GAME, f"engine={NONE_ENGINE}")
+        world.cli("--json", "game", "confirm", GAME, "--keep")
+        doc = recipe.load(world.root, GAME)
+        self.assertEqual((doc["provisional"], doc["engine"]["requires"]), (None, []))
+        code, env, _ = world.cli("--json", "game", "undo", GAME)
+        self.assertEqual(code, 0, env)
+        doc = recipe.load(world.root, GAME)
+        self.assertEqual((doc["provisional"], doc["engine"]["requires"]), (None, ["d3dmetal"]))
+
+    def test_undo_of_a_pending_move_leaves_the_recipe_as_it_was(self) -> None:
+        self.w.cli("--json", "game", "set", GAME, f"engine={GPTK_ENGINE}")
+        code, env, _ = self.w.cli("--json", "game", "undo", GAME)
+        self.assertEqual(code, 0, env)
+        self.assert_back_on_the_fallback()
 
 
 class DeleteTest(unittest.TestCase):
