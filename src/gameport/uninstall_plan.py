@@ -5,9 +5,11 @@ Only what gameport owns goes: the root's own folders, the launchers the manifest
 are unchanged), the D3DMetal shader-cache folders the manifest owns, the pin setup put on a formula it
 installed, and with --remove-brew-formulae the formulae gameport installed. In bin/, cache/ and games/ only
 gameport's own entries go, so a file of the user's there stays. Bottles hold saved games and stay unless the
-user deletes them one by one; the self-test bottle holds none and goes. Anything the manifest marks owned
-outside the root that is not a launcher or a D3DMetal cache folder is never removed: it is reported as left
-for the user.
+user deletes them one by one; the self-test bottle holds none and goes. A bottle is what the root rule calls
+one (state.bottle_record: a valid id holding bottle.json); anything else in bottles/ is not gameport's and
+stays. While anything that is not gameport's stays, layout.json stays too, so the root rule still finds a
+gameport root and every command still runs there. Anything the manifest marks owned outside the root that is
+not a launcher or a D3DMetal cache folder is never removed: it is reported as left for the user.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from gameport.state import (
     FINDER_FILE,
     ROOT_ENTRIES,
     UNINSTALL_README,
+    bottle_record,
     default_root,
     expand_home,
     game_record,
@@ -64,6 +67,10 @@ README = UNINSTALL_README
 D3DM = "$DARWIN_USER_CACHE_DIR/d3dm/"
 SELFTEST = "selftest"
 CROSSOVER_WHY = "bottles CrossOver ran for gameport; they may hold saved games"
+KEPT_LAYOUT_WHY = (
+    "files that are not gameport's stay here, so the folder stays gameport's and its commands and ./setup "
+    "still work in it"
+)
 NEVER_TOUCHED = (
     ("Homebrew itself", "/opt/homebrew",
      "your other software may use it; Homebrew's own documentation explains how to remove it"),
@@ -100,7 +107,9 @@ class Bottle:
 @dataclass
 class Plan:
     """paths, last and emptied map each path to what the plan and the report call it; last ends with
-    layout.json, and emptied lists the folders that go only once nothing is left in them."""
+    layout.json, and emptied lists the folders that go only once nothing is left in them. While anything that
+    is not gameport's stays (foreign), layout.json stays too (kept_layout), so the root rule still finds a
+    gameport root there and every command, ./setup included, still runs in it."""
 
     root: str
     bottles: list[Bottle] = field(default_factory=list)
@@ -119,6 +128,7 @@ class Plan:
     default_link: str | None = None
     launcher_dir: str | None = None
     stage0_note: str | None = None
+    kept_layout: str | None = None
 
     def empty(self) -> bool:
         work = (self.bottles, self.launchers, self.caches, self.formulae, self.outside, self.paths, self.last)
@@ -142,19 +152,26 @@ def _running(state: Any, record: dict[str, Any] | None) -> bool:
         return err.name == "TIMEOUT"
 
 
-def _bottles(state: Any) -> list[Bottle]:
+def _bottles(state: Any, plan: Plan) -> None:
+    """gameport's bottles (state.bottle_record, as the root rule reads them: a valid id holding bottle.json).
+    Anything else in bottles/ is not gameport's and stays; Finder's .DS_Store goes."""
     folder = layout.bottles_dir(state.root)
-    found = []
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+    if not os.path.isdir(folder) or os.path.islink(folder):
+        return
+    for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
-        if name.startswith(".") or not valid_id(name) or not os.path.isdir(path) or os.path.islink(path):
+        if name == FINDER_FILE:
+            plan.paths[path] = REMOVED[FINDER_FILE]
+            continue
+        if not bottle_record(state.root, name):
+            plan.foreign.append(os.path.join(BOTTLES, name))
             continue
         try:
             record = bottle_mod.try_load(state, name)
         except GameportError:
             record = None
-        found.append(Bottle(name, path, record, _running(state, record)))
-    return found
+        plan.bottles.append(Bottle(name, path, record, _running(state, record)))
+    plan.emptied[folder] = "the bottles folder"
 
 
 def _games(plan: Plan) -> None:
@@ -257,18 +274,24 @@ def _root_entries(plan: Plan, keep_downloads: bool) -> None:
             plan.readme.append(path)
         elif name == CROSSOVER_BOTTLES:
             plan.crossover_bottles = path
-        elif name not in ROOT_ENTRIES or name in EMPTIED:
-            plan.foreign.append(name)
+        else:
+            not_a_folder = os.path.islink(path) or not os.path.isdir(path)
+            if name not in ROOT_ENTRIES or name in EMPTIED or (name in (BOTTLES, GAMES) and not_a_folder):
+                plan.foreign.append(name)
     layout_json = os.path.join(root, LAYOUT_JSON)
     if layout_json in plan.last:
-        plan.last[layout_json] = plan.last.pop(layout_json)
+        last = plan.last.pop(layout_json)
+        if plan.foreign:
+            plan.kept_layout = layout_json
+        else:
+            plan.last[layout_json] = last
 
 
 def build(ctx: Any, args: Any) -> Plan:
     state, home = ctx.state, ctx.home
     plan = Plan(state.root)
     if os.path.isdir(state.root):
-        plan.bottles = _bottles(state)
+        _bottles(state, plan)
         _games(plan)
         _entries(state, plan)
         _root_entries(plan, bool(args.keep_downloads))
@@ -364,6 +387,8 @@ def describe(ctx: Any, args: Any, plan: Plan) -> dict[str, Any]:
         keep.append(item("CrossOver bottles", plan.crossover_bottles, home, CROSSOVER_WHY))
     for name in plan.foreign:
         keep.append(item("not gameport's", os.path.join(plan.root, name), home, "gameport did not make it"))
+    if plan.kept_layout:
+        keep.append(item("layout.json", plan.kept_layout, home, KEPT_LAYOUT_WHY))
     for entry in plan.outside:
         why = (
             "gameport removes only launchers and D3DMetal cache folders outside its root; remove it yourself"

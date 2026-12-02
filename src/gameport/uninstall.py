@@ -11,8 +11,10 @@ what gameport owns, every deletion through host.remove (links are removed, never
 4. Removal: confirmed bottles, unchanged launchers, owned D3DMetal cache folders, the pin setup put on an
    owned formula, owned formulae (only with --remove-brew-formulae and only while nothing else uses them),
    then the root's own entries, layout.json last. Kept bottles stay in bottles/ with their games/<id> records
-   and a README. What cannot be removed is listed: UNINSTALL_INCOMPLETE (95), with layout.json, and the
-   manifest and logs unless they are what failed, kept so a rerun can finish.
+   and a README. layout.json stays while anything that is not gameport's stays, so the root stays gameport's
+   and its commands, ./setup included, still run there. What cannot be removed is listed:
+   UNINSTALL_INCOMPLETE (95), with layout.json, and the manifest and logs unless they are what failed, kept so
+   a rerun can finish.
 
 `./setup --uninstall` runs this command with the same options.
 """
@@ -269,6 +271,9 @@ class Remover:
                     "gameport did not make it",
                 )
             )
+        if self.plan.kept_layout:
+            why = uninstall_plan.KEPT_LAYOUT_WHY
+            self.kept.append(item("layout.json", self.plan.kept_layout, self.home, why))
 
     def keep_record(self) -> None:
         """Something is left: the manifest keeps what is not gone and the logs stay, so a rerun can finish."""
@@ -298,8 +303,10 @@ class Remover:
             "Run ./setup in the gameport folder to install gameport again; it uses what is kept here.",
             *(
                 [
-                    "Files that are not gameport's are listed above: move them out of this folder before you "
-                    "run ./setup again, or setup refuses the folder (45)."
+                    "Files that are not gameport's are listed above, and gameport leaves them alone. While "
+                    "they are here, layout.json stays too, so this folder is still gameport's: ./setup and "
+                    "every gameport command still work here. To remove layout.json as well, move those files "
+                    "out, then run gameport uninstall again."
                 ]
                 if foreign
                 else []

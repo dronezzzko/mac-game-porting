@@ -363,8 +363,8 @@ to type `uninstall`, then removes what gameport installed and owns: runtimes, GP
 programs, caches (`--keep-downloads` keeps the downloaded archives), logs and state, every launcher you have not
 changed, the D3DMetal cache folders it recorded, and `~/Library/Caches/gameport-stage0-installed` when a
 `./setup` that stopped early left it. Files of yours next to gameport's own folders in the root, or inside its
-`bin`, `cache` and `games` folders, are kept and listed as not gameport's, and the plan names each game record
-(`games/<id>`) it removes or keeps.
+`bin`, `cache`, `games` and `bottles` folders (a folder in `bottles` without a `bottle.json` is not a bottle),
+are kept and listed as not gameport's, and the plan names each game record (`games/<id>`) it removes or keeps.
 
 - **Bottles are kept**, because they hold your saved games: the gameport root shrinks to its `bottles` folder,
   the records of the kept games in `games`, and a note. To delete games too, run
@@ -378,9 +378,10 @@ changed, the D3DMetal cache folders it recorded, and `~/Library/Caches/gameport-
 
 It exits 0, or [95](#exit-95) with the list of what is left. `./setup --uninstall` runs the same uninstaller;
 without Python it prints the root and launcher paths so you can remove them by hand. `./setup` installs
-everything again later. If the uninstall listed files that are not gameport's in the root, move them out of it
-first: until then every command but `bin/gameport doctor` and `bin/gameport help` refuses the root
-([45](#exit-45)), `./setup` and `bin/gameport uninstall --delete-games` included.
+everything again later. gameport leaves the files of yours that the uninstall listed as not gameport's alone,
+and while they are in the root it keeps `layout.json` there too, so the folder stays gameport's: `./setup`,
+`bin/gameport uninstall --delete-games` and every other command still work in it. Move those files out and run
+the uninstall again to remove `layout.json` as well.
 
 ## Legal notes
 

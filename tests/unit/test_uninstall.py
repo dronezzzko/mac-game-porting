@@ -310,7 +310,7 @@ class OwnedOnlyTest(UninstallCase):
         self.assertFalse(os.path.exists(note))
         self.assertTrue(os.path.isdir(os.path.dirname(note)), "only the note goes, not ~/Library/Caches")
 
-    def test_the_readme_says_to_move_out_what_is_not_gameports_before_setup(self) -> None:
+    def test_the_readme_says_gameport_leaves_what_is_not_its_own_alone(self) -> None:
         stray = os.path.join(self.root, "notes.txt")
         with open(stray, "w", encoding="utf-8") as handle:
             handle.write("mine")
@@ -319,7 +319,9 @@ class OwnedOnlyTest(UninstallCase):
         with open(os.path.join(self.root, "README.txt"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertIn("notes.txt", text)
-        self.assertIn("move them out of this folder before you run ./setup again", text)
+        self.assertIn("gameport leaves them alone", text)
+        self.assertNotIn("(45)", text, "setup no longer refuses this folder")
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "layout.json")))
 
     def test_remove_brew_formulae_only_when_nothing_uses_them(self) -> None:
         self.mac.dependents["winetricks"] = ["some-other-formula"]
@@ -489,6 +491,58 @@ class OwnershipTest(UninstallCase):
         with open(theirs, "rb") as handle:
             self.assertEqual(handle.read(), b"my notes\n")
         self.assertIsNone(env["data"]["readme"])
+
+
+class KeptForeignTest(UninstallCase):
+    """COR-02: uninstall and the root rule (state.stray_entries) agree on what is gameport's. A folder under
+    bottles/ without bottle.json is not a bottle; while anything that is not gameport's stays, so does
+    layout.json, and the commands the README offers still run in that root."""
+
+    def readme(self) -> str:
+        with open(os.path.join(self.root, "README.txt"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def assert_the_root_stays_usable(self) -> None:
+        layout_json = os.path.join(self.root, "layout.json")
+        self.assertTrue(os.path.isfile(layout_json))
+        self.assertIn("gameport leaves them alone", self.readme())
+        self.assertNotIn("(45)", self.readme())
+        self.assertEqual(self.run_cli("game", "list")[0], 0)
+        code, env = self.run_cli("uninstall", "--delete-games", "--confirm", "uninstall", "--confirm", "demo")
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(self.save), "the README's delete command works")
+        self.assertTrue(os.path.isfile(layout_json), "what is not gameport's is still here")
+
+    def test_a_file_of_yours_in_bin_keeps_the_root_gameports(self) -> None:
+        mine = write(os.path.join(self.root, "bin", "backup.sh"), b"mine\n")
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        kept = [(item["what"], item["path"]) for item in env["data"]["kept"]]
+        self.assertIn(("not gameport's", mine), kept)
+        self.assertIn("layout.json", [what for what, _ in kept])
+        self.assert_the_root_stays_usable()
+        self.assertTrue(os.path.isfile(mine))
+
+    def test_a_folder_under_bottles_without_bottle_json_is_not_a_bottle(self) -> None:
+        backup = write(os.path.join(layout.bottles_dir(self.root), "backup", "prefix", "save.dat"), b"x")
+        spaced = write(os.path.join(layout.bottles_dir(self.root), "My Backup", "save.dat"), b"y")
+        code, env = self.run_cli("uninstall", "--dry-run")
+        keeps = [(item["what"], item["path"]) for item in env["data"]["plan"]["keep"]]
+        for name in ("backup", "My Backup"):
+            self.assertIn(("not gameport's", os.path.join(layout.bottles_dir(self.root), name)), keeps)
+        self.assertNotIn("bottle backup", [what for what, _ in keeps])
+        code, env = self.run_cli("uninstall", "--confirm", "uninstall")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(env["message"].count("1 bottle(s)"), 1, env["message"])
+        self.assertIn("My Backup", self.readme())
+        self.assert_the_root_stays_usable()
+        self.assertTrue(os.path.isfile(backup) and os.path.isfile(spaced))
+
+    def test_finders_file_in_bottles_is_gameports_to_remove(self) -> None:
+        write(os.path.join(layout.bottles_dir(self.root), ".DS_Store"), b"finder")
+        code, env = self.run_cli("uninstall", "--delete-games", "--confirm", "uninstall", "--confirm", "demo")
+        self.assertEqual(code, 0, env)
+        self.assertFalse(os.path.exists(self.root), "nothing of the user's was there, so the root goes")
 
 
 class BottlesTest(UninstallCase):
