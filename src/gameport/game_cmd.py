@@ -133,11 +133,28 @@ def undo(ctx: Any, args: Any) -> dict[str, Any]:
     the bottle, an undone engine change's keep included (_undo_engine_part). The typed ids go to
     changes.undo_last, which asks before an undo that puts a snapshot back (the saved games roll back with
     it)."""
-    state, game_id = ctx.state, args.id
+    game_id = args.id
     bottle_id = _bottle(ctx, game_id)
     result = changes.undo_last(ctx, bottle_id, handlers={"fix": fixes.undo_step}, confirm=args.confirm)
-    record = bottle.load(state, bottle_id)
-    undone = result["undone"]
+    _recipe_after_undo(ctx, game_id, bottle_id, result["undone"])
+    return {"game": game_id, **result}
+
+
+def rollback_engine(ctx: Any, game_id: str, kind: str) -> dict[str, Any]:
+    """`runtime rollback` / `gptk rollback --game G` (defaults.GAME_ROLLBACK_HANDLER): the bottle goes back to
+    its previous runtime or GPTK build (bottle.rollback_engine). When that is the undo of the newest change,
+    the recipe follows it as after `game undo`; a new switch leaves the recipe to its keep, as `game set`
+    does."""
+    result = bottle.rollback_engine(ctx, game_id, kind)
+    if "undone" in result:
+        _recipe_after_undo(ctx, game_id, bottle.bottle_for_game(ctx.state, game_id), result["undone"])
+    return {"game": game_id, **result}
+
+
+def _recipe_after_undo(ctx: Any, game_id: str, bottle_id: str, undone: dict[str, Any]) -> None:
+    """The recipe follows the bottle after an undo: its settings, an undone dependency, an undone keep of an
+    engine change (_undo_engine_part), and the history."""
+    record = bottle.load(ctx.state, bottle_id)
 
     def change(doc: dict[str, Any]) -> None:
         recipes.sync_from_bottle(doc, record)
@@ -146,8 +163,7 @@ def undo(ctx: Any, args: Any) -> dict[str, Any]:
         _undo_engine_part(doc, record, undone)
         doc["history"].append(recipes.history_item(_change_text(undone), "undone", "the same or worse"))
 
-    recipes.update(state, game_id, change)
-    return {"game": game_id, **result}
+    recipes.update(ctx.state, game_id, change)
 
 
 def fix(ctx: Any, args: Any) -> dict[str, Any]:

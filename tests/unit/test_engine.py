@@ -319,12 +319,14 @@ class DefaultsTest(EngineCase):
             self.history()
         self.assertEqual(caught.exception.name, "STATE_INVALID")
 
-    def test_game_switches_go_to_the_bottle_module(self) -> None:
+    def test_game_switches_go_to_the_bottle_module_and_rollbacks_to_the_game_module(self) -> None:
+        """A rollback goes through game_cmd, so the recipe follows an undo of a kept engine change."""
         calls: list = []
         module = types.ModuleType("gameport.bottle")
         module.switch_engine = lambda ctx, game, eid: calls.append((game, eid)) or {"game": game}  # type: ignore[attr-defined]
-        module.rollback_engine = lambda ctx, game, kind: calls.append((game, kind)) or {"game": game}  # type: ignore[attr-defined]
-        with mock.patch.dict(sys.modules, {"gameport.bottle": module}):
+        games = types.ModuleType("gameport.game_cmd")
+        games.rollback_engine = lambda ctx, game, kind: calls.append((game, kind)) or {"game": game}  # type: ignore[attr-defined]
+        with mock.patch.dict(sys.modules, {"gameport.bottle": module, "gameport.game_cmd": games}):
             self.assertEqual(defaults.switch_game(self.ctx, "demo", EID), {"game": "demo"})
             defaults.rollback_game(self.ctx, "demo", "gptk")
         self.assertEqual(calls, [("demo", EID), ("demo", "gptk")])

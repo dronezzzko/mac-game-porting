@@ -20,7 +20,7 @@ SCOPE = "default"
 KINDS = ("runtime", "gptk")
 PROVE_HANDLER = "gameport.selftest:prove_engine"
 GAME_SWITCH_HANDLER = "gameport.bottle:switch_engine"
-GAME_ROLLBACK_HANDLER = "gameport.bottle:rollback_engine"
+GAME_ROLLBACK_HANDLER = "gameport.game_cmd:rollback_engine"
 
 
 def current(state: Any) -> str | None:

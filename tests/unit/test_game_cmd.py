@@ -331,6 +331,23 @@ class UndoKeptEngineTest(unittest.TestCase):
         self.assertEqual(code, 0, env)
         self.assert_back_on_the_fallback()
 
+    def test_a_gptk_rollback_that_undoes_a_kept_move_puts_the_recipe_back(self) -> None:
+        """`gptk rollback --game` undoes the newest engine change through the same ledger undo as `game undo`
+        (changes.rollback_engine), so the recipe follows the same way."""
+        self.move_to_gptk_and_keep()
+        code, env, _ = self.w.cli("--json", "gptk", "rollback", "--game", GAME)
+        self.assertEqual(code, 0, env)
+        self.assertIn("undone", env["data"])
+        self.assert_back_on_the_fallback()
+        self.assertIn("undone", recipe.load(self.w.root, GAME)["history"][-1]["result"])
+
+    def move_to_gptk_and_keep(self) -> None:
+        code, env, _ = self.w.cli("--json", "game", "set", GAME, f"engine={GPTK_ENGINE}")
+        self.assertEqual(code, 0, env)
+        code, env, _ = self.w.cli("--json", "game", "confirm", GAME, "--keep")
+        self.assertEqual(code, 0, env)
+        self.assertEqual(self.engine_part(), (None, ["d3dmetal"]))
+
 
 class DeleteTest(unittest.TestCase):
     def setUp(self) -> None:
