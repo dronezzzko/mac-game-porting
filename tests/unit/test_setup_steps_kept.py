@@ -81,6 +81,20 @@ class KeptStage0FactsTest(SetupCase):
         self.assertTrue(self.state().manifest().find("system:clt")["installed_by_gameport"])
         self.assertFalse(os.path.lexists(self.kept()))
 
+    def test_a_note_whose_facts_are_recorded_is_still_pending_and_then_deleted(self) -> None:
+        self.env[system.STAGE0_ENV] = "clt"
+        self.assertEqual(self.setup("--no-gptk")[0], 0)
+        del self.env[system.STAGE0_ENV]
+        self.assertTrue(self.state().manifest().find("system:clt")["installed_by_gameport"])
+        manifest = self.manifest_bytes()
+        self.keep("clt")
+        code, env = self.setup("--check", "--no-gptk")
+        self.assertEqual((code, env["data"]["pending"]), (3, ["stage0"]), env)
+        code, env = self.setup("--no-gptk")
+        self.assertEqual((code, self.statuses(env)["stage0"]), (0, "done"), env)
+        self.assertFalse(os.path.lexists(self.kept()), "a later macOS build never reads its tokens again")
+        self.assertEqual(self.manifest_bytes(), manifest, "nothing new to record")
+
     def test_setup_writes_the_note_stage1_reads(self) -> None:
         with open(os.path.join(REPO_DIR, "setup"), encoding="utf-8") as handle:
             text = handle.read()
