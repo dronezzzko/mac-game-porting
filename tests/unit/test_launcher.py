@@ -77,13 +77,17 @@ def output(argv: list[str]) -> str:
 
 
 def build_launcher(folder: str) -> str:
-    """launcher/launcher.c built as helpers_build builds it, with CFUserNotificationDisplayAlert renamed to a
-    hook that prints each alert to stderr, so no dialog ever appears."""
+    """launcher/launcher.c built with helpers_build's flags, with CFUserNotificationDisplayAlert renamed to a
+    hook that prints each alert to stderr, so no dialog ever appears. The clang is the developer folder's own,
+    or, where Xcode is selected as on the CI runners, the one `xcrun --find` names (build-181), as
+    tools/verify.sh finds it."""
     hook = os.path.join(folder, "alert.c")
     with open(hook, "w", encoding="utf-8") as handle:
         handle.write(ALERT_SOURCE)
     binary = os.path.join(folder, "launcher")
     clang = os.path.join(output(["/usr/bin/xcode-select", "-p"]), "usr", "bin", "clang")
+    if not os.access(clang, os.X_OK):
+        clang = output(["/usr/bin/xcrun", "--find", "clang"])
     sdk = output(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"])
     argv = [clang, *helpers_build.CFLAGS, *helpers_build.LAUNCHER_FLAGS, "-isysroot", sdk]
     argv += ["-framework", "CoreFoundation", f"-DCFUserNotificationDisplayAlert={ALERT_HOOK}"]
